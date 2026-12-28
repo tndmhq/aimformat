@@ -805,9 +805,9 @@ down: `--at:column right, paragraph 12pt`. `--wrap` says what the text does:
 side on which text may run (`left`, `right`, `largest`); or `behind` or `front`
 of the text. `z-index` orders things that overlap.
 
-A floating figure stands directly after the paragraph it is anchored to,
-several in the order of their anchors, and moves with it. Rewriting that
-paragraph does not touch them.
+A floating figure stands directly after the paragraph it is anchored to and
+the notes of that paragraph, several in the order of their anchors, and moves
+with it. Rewriting that paragraph does not touch them.
 
 ## 9. Pages, headers and footers
 
@@ -872,6 +872,9 @@ in="k2ma" on="thirty (30) days"
   `pos="27-41"` a stretch **[designed here]**.
 - The address leads to a block that holds text. For a cell with several blocks
   that is `t5cz r3 c2 b1`.
+- A stretch of more than about 80 characters SHOULD be given by its first and
+  its last few words, `on` and `end`, and a whole block by `of`
+  **[designed here]**.
 
 **A range over several blocks** begins with `in` and `on`, and ends in the
 block `to` with the words `end` (`end-n`, `end-pos`). It covers both quotes
@@ -904,7 +907,8 @@ without its words. That is reported and never guessed.
 `aim-people` holds each name exactly as Word has it, and for an agent the
 `model`. `by` names an entry (`R007`). Two spellings of a name stay two people
 until a person joins them. `at` is a time in UTC, `YYYY-MM-DDThh:mmZ`, with
-seconds only when they are not zero (`P013`).
+seconds only when they are not zero (`P013`). It is left out only when a Word
+file has no time for the change or comment **[designed here]**.
 
 A comment has a place, or `of` for a whole thing, or `re` when it answers
 another one. All answers name the first comment. `done` on the first one
@@ -995,8 +999,8 @@ together. Tools show them together. Each is still one decision.
 `base="c-1"` says that this change works on the result of that one: a deletion
 in someone's insertion, an edit of a proposed paragraph. Its quote is found in
 the text that the base leads to. `after` may name a block of a pending change
-in the same way. Two changes MUST NOT touch the same words, or insert at the
-same point, unless one is the base of the other (`P021`). There is no circle
+in the same way. Two changes of words MUST NOT touch the same words or insert
+at the same point, unless one is the base of the other (`P021`). There is no circle
 (`P015`) and the base is pending (`P022`).
 
 | Decision | Effect on the other |
@@ -1472,7 +1476,7 @@ state. The first draft of 0.6, which was never released and whose files say
 | `model` | model identifier | this person is an agent |
 | `kind` | see the kinds | kind of change or range |
 | `base` | a change id | this change works on the result of that one |
-| `group` | a word | changes that belong together |
+| `group` | a word of lower-case letters, digits and hyphens | changes that belong together |
 | `in` | an address, or a change id | block, cell or flow in which something happens |
 | `of` | an address or a style | the thing as a whole |
 | `as` | an element name | the new element of a paragraph (`h2`), in a format change |
@@ -1487,7 +1491,7 @@ state. The first draft of 0.6, which was never released and whose files say
 | `end-pos` | number | place of the end without words to quote |
 | `was` | text | the words a range once covered |
 | `by` | a person id | author |
-| `at` | `YYYY-MM-DDThh:mmZ`, seconds when not zero | time in UTC |
+| `at` | `YYYY-MM-DDThh:mmZ`, seconds when not zero | time in UTC; left out when a Word file has none |
 | `why` | text | reason, one sentence that stands alone |
 | `re` | a comment id | answer to that comment |
 | `done` | no value | resolved |
@@ -2086,7 +2090,7 @@ Codes marked `new` came with 0.6; `changed` ones mean something else than in 0.5
 | P015 | error | changes that depend on each other in a circle |  |
 | P018 | error | second pending move of one thing |  |
 | P020 | error | change that states nothing, or holds what its kind does not allow | new |
-| P021 | error | two changes touch the same words and neither names the other in `base` | new |
+| P021 | error | two changes of words touch the same words and neither names the other in `base` | new |
 | P022 | error | `base` or `from` names no pending change | new |
 | P023 | error | added rows or cells outside a `table` | new |
 | R001 | error | quoted words are not in the block | new |

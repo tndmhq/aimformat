@@ -1216,7 +1216,7 @@ class Check:
             for n in self.doc.entries(tag):
                 if n.get("by") not in known:
                     self.say("R007", n.line, n.get("by"))
-                if not re.fullmatch(TIME, n.get("at")):
+                if "at" in n.attrs and not re.fullmatch(TIME, n.get("at")):
                     self.say("P013", n.line, n.get("at"))
 
     # -------------------------------------------------- places and changes
@@ -1302,7 +1302,7 @@ class Check:
             if doc.at(n.get("in")) is not None and doc.at(n.get("in")).tag == "table":
                 if not rows:
                     self.say("P023", n.line, "rows and cells stand in a table")
-            elif not tags or tags - set(FLOW):
+            elif not tags or tags - {*FLOW, "hr"}:
                 self.say("P020", n.line, "added blocks")
             return
         if kind == "split":
@@ -1586,6 +1586,7 @@ ATTRIBUTE_VALUES = {
     "pos": r"\d+(-\d+)?",
     "end-pos": r"\d+",
     "display": "block",
+    "group": "[a-z][a-z0-9-]*",
 }
 
 
