@@ -15,11 +15,12 @@ the pointer in `CLAUDE.md`.)
 
 `aimformat` — the open `.aim` document format: an AI-native format where AI
 proposals and human accept/reject are first-class file primitives. This repo
-holds the **spec (v0.6 draft, [`spec.md`](spec.md))**, the Python SDK +
+holds the **spec (v0.6 draft, [`spec.md`](spec.md); the toolkit still
+implements [`docs/spec-0.5.md`](docs/spec-0.5.md))**, the Python SDK +
 verifier + CLI (`src/aimformat/`), the MCP server (`aim mcp`, extra
 `[mcp]`), the Agent Skill (`skills/aimformat/`), the conformance suite, and
 the developer docs; the reference viewer is planned. Open design questions
-(spec Appendix C) are decided by the maintainer, not inferred — propose,
+(marked **[designed here]** and "fixed in a later step" in the spec) are decided by the maintainer, not inferred — propose,
 don't assume. Read
 [`docs/knowledge/architecture.md`](docs/knowledge/architecture.md) before
 touching code. Overview → [`README.md`](README.md).
@@ -32,8 +33,12 @@ technical content only (see Governance below).
 - [`README.md`](README.md) — what `.aim` is; quickstart; API tour.
 - [`TODO.md`](TODO.md) — known, reproduced and deliberately deferred work;
   read it before working in an area it covers.
-- [`spec.md`](spec.md) — the normative spec; every ` ```aim ` snippet is
-  linted in CI; Appendix A is generated from the registry (never hand-edit).
+- [`spec.md`](spec.md) — the spec of 0.6, a new grammar. Appendix A is made
+  from [`registry-0.6.json`](src/aimformat/registry-0.6.json) by
+  `scripts/v06.py tables` (never hand-edit), which also checks the examples.
+- [`docs/spec-0.5.md`](docs/spec-0.5.md) — what `src/` and `ts/` implement
+  today; every ` ```aim ` snippet is linted in CI; its Appendix A is generated
+  from `registry.json`. Section numbers in the code refer to it.
 - [`src/aimformat/`](src/aimformat/) — SDK, verifier, CLI, css generator,
   ingest/export; [`registry.json`](src/aimformat/registry.json) is the
   single source of truth for the vocabulary.
@@ -43,7 +48,9 @@ technical content only (see Governance below).
   [`tests/parity/`](tests/parity/) pins the TS projection to Python goldens
   (`scripts/gen_parity_fixtures.py` + `scripts/dump_projection.py`).
 - [`tests/`](tests/) — the suite; [`tests/fixtures/`](tests/fixtures/) is
-  the ok/nok conformance kit (regenerate via `scripts/gen_fixtures.py`).
+  the ok/nok conformance kit (regenerate via `scripts/gen_fixtures.py`);
+  [`tests/fixtures/v06/`](tests/fixtures/v06/) holds the ten documents and the
+  wrong twins of 0.6, checked by `scripts/v06.py`.
 - [`examples/`](examples/) — SDK-generated (`scripts/gen_examples.py`).
 - [`AGENTS.md`](AGENTS.md) — this file; **canonical home of the shared
   conventions** below.

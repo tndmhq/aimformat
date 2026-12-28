@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en-GB" data-aim="0.6">
+<head>
+<meta charset="utf-8">
+<title>Services agreement, under review</title>
+<meta name="aim-note" content="AIM document 0.6 (aimformat.com). The text is in main, one block per line; its looks are the styles above it. Styles: p, h1-h6, title, list-bullet, list-number, caption, quote, table-grid. Keep every id; give a new block a new one. Never type numbers of lists, headings or notes: they are computed. Suggest changes in aim-changes. Leave aim-engine and the scripts alone. Edit and check with aim (pip install aimformat).">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
+<style id="styles">
+main{--layout:15;--track:on}
+@page{size:A4;margin:72pt 72pt 72pt 90pt}
+@list legal{
+1{--text:"%1.";padding-left:36pt;text-indent:-36pt}
+2{--text:"%1.%2";padding-left:36pt;text-indent:-36pt}
+}
+p,h1,.clause{font-family:"Times New Roman"}
+p{font-size:10.5pt;--line:1.15;margin:6pt 0 0;text-align:justify}
+h1{font-size:12pt;font-weight:bold;color:#1f3864;margin:14pt 0 2pt;break-after:avoid;--list:legal 1}
+.clause{--list:legal 2}
+.x1{--look:1;color:#c00000}
+@table rates{
+all{--line:1;margin:0;text-align:left;border:.5pt solid #8eaadb;padding:2pt 5.4pt}
+first-row{font-weight:bold;background:#d9e2f3}
+}
+</style>
+</head>
+<body>
+<main>
+<h1 id="h4x2">Fees and payment</h1>
+<p id="b7kd" class="clause">The Provider invoices the Customer monthly at the rates in the table below.</p>
+<table id="t5cz" class="rates" data-look="first-row"><colgroup><col style="width:180pt"><col style="width:90pt"></colgroup>
+<tr><td>Service</td><td>Rate</td></tr>
+<tr><td>Implementation</td><td>CHF 1,450</td></tr>
+<tr><td>Support</td><td>CHF 210</td></tr>
+<tr><td>Travel</td><td>at cost</td></tr>
+</table>
+<p id="k2ma" class="clause">Each invoice is payable within thirty (30) days of receipt.</p>
+<p id="w9re" class="clause">If an amount is not paid on time, the Provider may charge interest at 5% a year on the overdue amount.</p>
+<p id="u3sp" class="clause">The Provider may suspend the Services. It gives ten days’ notice.</p>
+<p id="v8rq" class="clause">Rates are fixed for the first year.</p>
+<p id="j4mk" class="clause">They change on 1&nbsp;January,</p>
+<p id="j5mk" class="clause">by the consumer price index.</p>
+</main>
+<aim-people>
+<aim-person id="mk" name="Maria Keller"></aim-person>
+<aim-person id="jd" name="J. Dubois"></aim-person>
+<aim-person id="cl" name="Claude" model="claude-opus-5-6"></aim-person>
+</aim-people>
+<aim-changes>
+<aim-change id="c-1" group="g1" in="k2ma" by="cl" at="2026-12-20T10:04Z" why="The frame contract allows forty-five days.">payable within <del>thirty (30)</del><ins>forty-five (45)</ins> days</aim-change>
+<aim-change id="c-2" base="c-1" in="k2ma" by="jd" at="2026-12-20T14:30Z">forty-five<del> (45)</del></aim-change>
+<aim-change id="c-3" kind="add" group="g1" after="w9re" by="cl" at="2026-12-20T10:04Z" why="Longer terms need a cap on interest."><p id="q7rt" class="clause">Interest never exceeds <b>10%</b> of the invoice.</p></aim-change>
+<aim-change id="c-4" kind="delete" of="v8rq" by="jd" at="2026-12-20T14:31Z"></aim-change>
+<aim-change id="c-5" kind="move" of="b7kd" after="t5cz" by="mk" at="2026-12-21T08:00Z"></aim-change>
+<aim-change id="c-6" kind="join" of="j4mk" by="mk" at="2026-12-21T08:01Z"></aim-change>
+<aim-change id="c-7" kind="split" in="u3sp" on="Services." by="mk" at="2026-12-21T08:02Z"><p id="r4sp" class="clause"></p></aim-change>
+<aim-change id="c-8" kind="format" of="w9re" class="clause" style="text-align:left" by="mk" at="2026-12-21T08:03Z"></aim-change>
+<aim-change id="c-9" kind="format" in="w9re" by="mk" at="2026-12-21T08:04Z">interest at <span class="x1">5%</span> a year</aim-change>
+<aim-change id="c-10" kind="add" in="t5cz" after="r3" by="jd" at="2026-12-20T14:33Z"><table><tr><td>Training</td><td>CHF 1,200</td></tr></table></aim-change>
+<aim-change id="c-11" kind="delete" of="t5cz r4" by="jd" at="2026-12-20T14:33Z"></aim-change>
+<aim-change id="c-12" kind="format" of="t5cz" class="rates" style="width:270pt" data-look="first-row first-column" by="jd" at="2026-12-20T14:35Z"></aim-change>
+<aim-change id="c-13" in="t5cz r2 c2" by="cl" at="2026-12-20T10:04Z" why="Rate of 2027.">CHF 1,<del>450</del><ins>490</ins></aim-change>
+<aim-change id="c-14" in="w9re" by="mk" at="2026-12-21T08:06Z">If an amount is not paid<del> on time</del>,</aim-change>
+<aim-change id="c-15" in="w9re" from="c-14" by="mk" at="2026-12-21T08:06Z">the overdue amount<ins> on time</ins>.</aim-change>
+<aim-change id="c-16" in="j5mk" by="jd" at="2026-12-20T14:36Z">price index<ins><a class="fn" href="#n9ab"></a></ins>.<aside id="n9ab">Published by the statistics office.</aside></aim-change>
+</aim-changes>
+<aim-comments>
+<aim-comment id="m-1" in="k2ma" on="thirty (30) days" by="mk" at="2026-12-19T16:20Z">Can we make this 45?</aim-comment>
+<aim-comment id="m-2" re="m-1" by="cl" at="2026-12-20T10:05Z">Yes, see the change. The frame contract allows it in clause&nbsp;7.</aim-comment>
+<aim-comment id="m-3" in="w9re" on="amount" n="2" to="u3sp" end="Services" by="jd" at="2026-12-20T14:40Z" done><p>Both remedies together are unusual.</p><p>Checked, they are <i>not</i> excluded.</p></aim-comment>
+<aim-comment id="m-4" in="t5cz r4 c2" on="at cost" by="mk" at="2026-12-21T08:10Z">First class or second?</aim-comment>
+<aim-comment id="m-5" in="c-3" on="10%" by="mk" at="2026-12-21T08:12Z">5% is usual.</aim-comment>
+<aim-comment id="m-6" in="h4x2" pos="4" was=" and costs" by="jd" at="2026-12-18T09:00Z">Why were the costs dropped?</aim-comment>
+</aim-comments>
+<aim-ranges>
+<aim-range id="r-1" kind="bookmark" name="Remedies" of="w9re" to="u3sp"></aim-range>
+<aim-range id="r-2" kind="bookmark" name="Rates" of="t5cz c2" to="t5cz c2"></aim-range>
+</aim-ranges>
+<style id="aim-engine" data-of="0.6 ab6d4e0db9ffb19b">
+@counter-style aim-alpha{system:symbolic;symbols:a b c d e f g h i j k l m n o p q r s t u v w x y z}
+@counter-style aim-ALPHA{system:symbolic;symbols:A B C D E F G H I J K L M N O P Q R S T U V W X Y Z}
+:root{color-scheme:light}
+body{margin:0;background:#fff}
+main,#page-parts,aim-changes,aim-comments{display:block;box-sizing:border-box;margin:0 auto}
+:where(p,h1,h2,h3,h4,h5,h6,td,aside){margin:0;font:normal 10pt/1.15 "Times New Roman",serif;color:canvastext}
+:where(p,h1,h2,h3,h4,h5,h6,td,aside){white-space:pre-wrap;overflow-wrap:break-word;tab-size:36pt;font-kerning:none}
+:where(td:has(>p,>table),aside:has(>p)){white-space:normal}
+:where(p,h1,h2,h3,h4,h5,h6,td):empty::after{content:"\200b"}
+b{font-weight:bold}
+sup,sub{font-size:65%;line-height:0}
+:where(table){border-collapse:collapse}
+:where(td){vertical-align:top;padding:0 5.4pt}
+:where(figure,nav,aim-html,aim-keep){display:block;margin:0;box-sizing:border-box}
+aim-html{position:relative;contain:content;overflow:hidden}
+:where(svg,figure)[style*="--turn:"]{rotate:calc(var(--turn)*1deg)}
+[style*="--flip:h"]{scale:-1 1}
+[style*="--flip:v"]{scale:1 -1}
+[style*="--flip:both"]{scale:-1 -1}
+body{counter-reset:fn en fnt ent}
+a.fn:empty{counter-increment:fn}
+a.fn:empty::after{content:counter(fn);font-size:65%;vertical-align:super;line-height:0}
+a.en:empty{counter-increment:en}
+a.en:empty::after{content:counter(en,lower-roman);font-size:65%;vertical-align:super;line-height:0}
+a.ref,a.fn,a.en,nav a{color:inherit;text-decoration:none}
+aside{margin:2pt 0 6pt 18pt;padding-left:6pt;border-left:1pt solid #d0d0d0}
+aside:not(.en){counter-increment:fnt}
+aside.en{counter-increment:ent}
+aside:not(.en)::before{content:counter(fnt) "\a0"}
+aside.en::before{content:counter(ent,lower-roman) "\a0"}
+aside:has(>p)::before{float:left;margin-right:3pt;font-size:9pt}
+hr.section{border:0;border-top:1px dashed #b0b0b0;margin:12pt 0}
+p:has(>br.page){break-after:page}
+aim-people,aim-ranges,aim-assets{display:none}
+#page-parts,aim-changes,aim-comments{border-top:1px solid #d0d0d0;color:#444;font:9pt/1.4 Arial,sans-serif}
+header::before,footer::before,aim-changes::before,aim-comments::before{display:block;font:bold 8pt/1.8 Arial,sans-serif;color:#777}
+header::before{content:"Header " attr(id)}
+footer::before{content:"Footer " attr(id)}
+aim-changes::before{content:"Suggested changes"}
+aim-comments::before{content:"Comments"}
+aim-change,aim-comment{display:block;margin:0 0 6pt}
+aim-change::before,aim-comment::before{display:block;font:9pt/1.4 Arial,sans-serif;color:#777;content:attr(kind) " " attr(in) attr(of) " " attr(after) " \2013  " attr(by) ", " attr(at)}
+aim-change[why]::after{display:block;font:italic 9pt/1.4 Arial,sans-serif;content:attr(why)}
+aim-comment[on]::before{content:attr(in) " \201c" attr(on) "\201d \2013  " attr(by) ", " attr(at)}
+aim-comment[re]{margin-left:18pt}
+aim-changes :is(p,h1,h2,h3,h4,h5,h6)::before,aim-comments :is(p,h1,h2,h3,h4,h5,h6)::before{content:none!important}
+aim-changes :is(p,h1,h2,h3,h4,h5,h6),aim-comments :is(p,h1,h2,h3,h4,h5,h6){margin:0!important;padding:0!important;text-indent:0!important}
+aim-change ins{color:#1a6b2f}
+aim-change del{color:#a11}
+@media print{#page-parts,aim-changes,aim-comments{display:none}main{padding:0;max-width:none}hr.section{border:0;margin:0;break-before:page}[style*="--break:continuous"]{break-before:auto}}
+@media screen{main{max-width:595.3pt;padding:72pt 72pt 72pt 90pt}#page-parts,aim-changes,aim-comments{max-width:595.3pt;padding:9pt 72pt 9pt 90pt}}
+main,aside,figure,header,footer{counter-reset:n-legal-1 0 n-legal-2 0}
+p{font-family:"Times New Roman",Georgia,serif}
+:where(p){line-height:1.322}
+:where(p:is(td *)){line-height:1.322}
+h1{font-family:"Times New Roman",Georgia,serif}
+:where(h1){line-height:1.15}
+:where(h1){counter-increment:n-legal-1;counter-set:n-legal-2 0}
+:where(h1)::before{content:counter(n-legal-1,decimal) ".";display:inline-block;text-indent:0;min-width:36pt}
+:where(h1){padding-left:36pt;text-indent:-36pt}
+.clause{font-family:"Times New Roman",Georgia,serif}
+:where(.clause){line-height:1.322}
+:where(.clause){counter-increment:n-legal-2}
+:where(.clause)::before{content:counter(n-legal-1,decimal) "." counter(n-legal-2,decimal);display:inline-block;text-indent:0;min-width:36pt}
+p:where(.clause){padding-left:36pt;text-indent:-36pt}
+:where(td){font-family:"Times New Roman",Georgia,serif;font-size:10.5pt;text-align:justify;line-height:1.322}
+:where(aside){font-family:"Times New Roman",Georgia,serif;font-size:10.5pt;text-align:justify;line-height:1.322}
+:where(aside.en){font-family:"Times New Roman",Georgia,serif;font-size:10.5pt;text-align:justify;line-height:1.322}
+:where(table[class="rates"][data-look="first-row"]:not([style]):not(:has(>thead))) :where(td:has(>p)){padding:2pt 5.4pt 2pt 5.4pt}
+:where(table[class="rates"][data-look="first-row"]:not([style]):not(:has(>thead))) :where(tr>td){text-align:left;line-height:1.15;padding:2pt 5.4pt 2pt 5.4pt}
+p:where(:is(table[class="rates"][data-look="first-row"]:not([style]):not(:has(>thead))) :is(tr>td) *){text-align:left;margin:0;line-height:1.15}
+:where(table[class="rates"][data-look="first-row"]:not([style]):not(:has(>thead))) :where(tr>td){border-top:.5pt solid #8eaadb}
+:where(table[class="rates"][data-look="first-row"]:not([style]):not(:has(>thead))) :where(tr>td){border-bottom:.5pt solid #8eaadb}
+:where(table[class="rates"][data-look="first-row"]:not([style]):not(:has(>thead))) :where(:is(thead>tr:first-child,table:not(:has(>thead))>tbody>tr:first-child)>td){border-top:.5pt solid #8eaadb}
+:where(table[class="rates"][data-look="first-row"]:not([style]):not(:has(>thead))) :where(tbody>tr:last-child>td){border-bottom:.5pt solid #8eaadb}
+:where(table[class="rates"][data-look="first-row"]:not([style]):not(:has(>thead))) :where(tr>td){border-left:.5pt solid #8eaadb}
+:where(table[class="rates"][data-look="first-row"]:not([style]):not(:has(>thead))) :where(tr>td){border-right:.5pt solid #8eaadb}
+:where(table[class="rates"][data-look="first-row"]:not([style]):not(:has(>thead))) :where(tr>td:first-child){border-left:.5pt solid #8eaadb}
+:where(table[class="rates"][data-look="first-row"]:not([style]):not(:has(>thead))) :where(tr>td:last-child){border-right:.5pt solid #8eaadb}
+:where(table[class="rates"][data-look="first-row"]:not([style]):not(:has(>thead))) :where(:is(thead>tr:first-child,table:not(:has(>thead))>tbody>tr:first-child)>td){background:#d9e2f3;font-weight:bold}
+p:where(:is(table[class="rates"][data-look="first-row"]:not([style]):not(:has(>thead))) :is(:is(thead>tr:first-child,table:not(:has(>thead))>tbody>tr:first-child)>td) *){font-weight:bold}
+aim-change[by="mk"]::before{content:attr(kind) " " attr(in) attr(of) " " attr(after) " \2013  " "Maria Keller" ", " attr(at)}
+aim-comment[by="mk"]::before{content:attr(in) " " attr(on) " \2013  " "Maria Keller" ", " attr(at)}
+aim-change[by="jd"]::before{content:attr(kind) " " attr(in) attr(of) " " attr(after) " \2013  " "J. Dubois" ", " attr(at)}
+aim-comment[by="jd"]::before{content:attr(in) " " attr(on) " \2013  " "J. Dubois" ", " attr(at)}
+aim-change[by="cl"]::before{content:attr(kind) " " attr(in) attr(of) " " attr(after) " \2013  " "Claude" ", " attr(at)}
+aim-comment[by="cl"]::before{content:attr(in) " " attr(on) " \2013  " "Claude" ", " attr(at)}
+</style>
+</body>
+</html>

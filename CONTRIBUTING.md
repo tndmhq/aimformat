@@ -48,7 +48,10 @@ One registry drives everything; most changes touch it plus one artifact:
     on a stale `ts/src/registry.data.ts`);
   - the linter, `aim.css` and the paint resolver pick it up automatically
     (all three read the registry at import time).
-- `spec.md` is the normative text. Every ` ```aim ` fenced block is a
+- `spec.md` is the specification of 0.6. The toolkit does not implement it
+  yet. Its tables come from `src/aimformat/registry-0.6.json`; after a change
+  to either run `python3 scripts/v06.py tables` (`tests/test_v06.py`).
+- `docs/spec-0.5.md` is the text the toolkit implements. Every ` ```aim ` fenced block is a
   complete document that CI lints (`tests/test_spec.py`); anything that is
   not one — an intentionally invalid example, or a fragment showing a single
   element — must use plain ` ```html ` fences, and pin its conformance claim

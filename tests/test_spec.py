@@ -1,4 +1,4 @@
-"""The spec is executable: every ```aim snippet lints clean, the generated
+"""The spec the toolkit implements is executable: every ```aim snippet lints clean, the generated
 appendix is fresh, and the rule-code table stays in sync with the verifier."""
 
 import re
@@ -11,7 +11,7 @@ import pytest
 import aimformat as aim
 
 ROOT = Path(__file__).parent.parent
-SPEC = ROOT / "spec.md"
+SPEC = ROOT / "docs" / "spec-0.5.md"  # 0.6 is in spec.md: test_v06.py
 SNIPPETS = re.findall(r"```aim\n(.*?)```", SPEC.read_text("utf-8"), re.S)
 
 

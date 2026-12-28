@@ -1,6 +1,6 @@
 # .aim format reference (condensed)
 
-Normative source: [spec.md](https://github.com/tndmhq/aimformat/blob/main/spec.md)
+Normative source: [docs/spec-0.5.md](https://github.com/tndmhq/aimformat/blob/main/docs/spec-0.5.md)
 (v0.6). This is the working subset an agent needs while editing.
 
 ## Anatomy

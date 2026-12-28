@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en-GB" data-aim="0.6">
+<head>
+<meta charset="utf-8">
+<title>Pictures, boxes, equations</title>
+<meta name="aim-note" content="AIM document 0.6 (aimformat.com). The text is in main, one block per line; its looks are the styles above it. Styles: p, h1-h6, title, list-bullet, list-number, caption, quote, table-grid. Keep every id; give a new block a new one. Never type numbers of lists, headings or notes: they are computed. Suggest changes in aim-changes. Leave aim-engine and the scripts alone. Edit and check with aim (pip install aimformat).">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
+<style id="styles">
+main{--layout:15}
+@page{size:A4;margin:72pt}
+p,h1,.caption{font-family:Calibri}
+p{font-size:11pt;--line:1.1;margin:0 0 8pt}
+h1{font-size:15pt;font-weight:bold;color:#1f3864;margin:14pt 0 6pt;break-after:avoid}
+.caption{font-size:9pt;font-style:italic;color:#44546a;margin:0 0 10pt}
+.figure{margin:0 0 4pt;text-align:center;break-after:avoid}
+</style>
+</head>
+<body>
+<main>
+<h1 id="h1pc">Pictures</h1>
+<p id="p1ln">A picture stands in the line like a letter: <svg role="img" aria-label="Logo of the foundation" width="60pt" height="20pt"><use href="#img-27a359"/></svg>, and the text goes on after it.</p>
+<p id="p2ct" class="figure"><svg role="img" aria-label="Lake with two mountains and a low sun" width="224pt" height="140pt"><use href="#img-1c2d46"/></svg></p>
+<p id="p3cp" class="caption" style="text-align:center">Figure <span data-field="SEQ Figure">1</span>. The lake in October</p>
+<p id="p4cr">The same picture cut to the mountains <svg role="img" aria-label="The two mountains" width="96pt" height="36pt" viewBox="20 30 240 90"><use width="320" height="200" href="#img-1c2d46"/></svg>, stretched <svg role="img" aria-label="Lake, stretched" width="80pt" height="24pt" viewBox="0 0 320 200" preserveAspectRatio="none"><use width="320" height="200" href="#img-1c2d46"/></svg>, and turned <svg style="--turn:8;--flip:h" role="img" aria-label="Lake, mirrored and turned" width="48pt" height="30pt"><use href="#img-1c2d46"/></svg>.</p>
+<h1 id="h2fl">Floating things</h1>
+<p id="p5an">A floating figure stands directly after the paragraph it is anchored to. The picture on the right keeps nine points of air to the text around it.</p>
+<figure id="f1pc" style="--at:column right, paragraph 0;--wrap:square 9pt"><svg role="img" aria-label="Lake" width="128pt" height="80pt"><use href="#img-1c2d46"/></svg></figure>
+<p id="p6tx">Text flows beside it for as long as it reaches. A text box is the same element with paragraphs inside, and a shape says which outline it has. Both keep their place when the paragraph before them moves, because they move with it.</p>
+<p id="p7bx">The box below is centred in its column and pushes the text away above and below.</p>
+<figure id="f2bx" style="background:#eef3fa;border:.75pt solid #1f3864;width:260pt;padding:6pt 9pt;--at:column center, paragraph 24pt;--wrap:top-bottom 6pt" data-shape="roundRect">
+<p style="margin:0 0 3pt"><b>Opening hours</b></p>
+<p style="margin:0">Monday to Friday, 9 to 17 h</p>
+</figure>
+<h1 id="h3eq">Equations and a block made by code</h1>
+<p id="p8eq">The area of a circle is <math><mi>A</mi><mo>=</mo><mi>π</mi><msup><mi>r</mi><mn>2</mn></msup></math>, and on a line of its own:</p>
+<p id="p9eq"><math display="block"><mi>x</mi><mo>=</mo><mfrac><mrow><mo>−</mo><mi>b</mi><mo>±</mo><msqrt><msup><mi>b</mi><mn>2</mn></msup><mo>−</mo><mn>4</mn><mi>a</mi><mi>c</mi></msqrt></mrow><mrow><mn>2</mn><mi>a</mi></mrow></mfrac></math></p>
+<aim-html id="v1br" style="width:320pt;height:84pt" aria-label="Bar chart: donations rose from 212 to 301 thousand francs between 2024 and 2026"><div><template shadowrootmode="open"><style>.r{display:flex;align-items:center;margin:0 0 6px;font:12px Arial,sans-serif}b{width:48px}i{background:#1f3864;color:#fff;font-style:normal;padding:4px 6px;box-sizing:border-box}</style><div class="r"><b>2024</b><i style="width:45%">212</i></div><div class="r"><b>2025</b><i style="width:53%">248</i></div><div class="r"><b>2026</b><i style="width:64%">301</i></div></template></div></aim-html>
+<p id="p0en">After the block the document goes on.</p>
+</main>
+<aim-assets>
+<svg width="0" height="0">
+<symbol id="img-27a359" viewBox="0 0 120 40"><image width="120" height="40" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAAoCAMAAAACNM4XAAAABlBMVEX///8fOGQf+C6JAAAAgElEQVR42u3YOwrAIBBAQef+l06TNGmUgDyQbBVRGMTfbsb4owyVS+UmMo1MI9PINDKNTCPTyDQyjUwjM5Gfz1fPp+aae4/bAzOVt8DM5R0wC/JRM+7WuNvVC+f4uJuru6u716l7j7sMpMu5uiyzy6u7SqKrnbpqsauPuz8CZ8cFZ9cETkXLuNQAAAAASUVORK5CYII="/></symbol>
+<symbol id="img-1c2d46" viewBox="0 0 320 200"><image width="320" height="200" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAADICAMAAACu2siZAAAAFVBMVEXN5PP60lr1+Pxabox4jKU8eKBalrmKsr2NAAACpklEQVR42u3Z3Y7bIBCA0ZRh+/6PvFKrqvtDNo4x9kDOd2kJIY6GG3y7SZIkSZIkSZIkSZIk6cB+fQxHFx/Cbj6E/X4EO/kQ9vsR7PUjCPBiP4K9fgQBXuxHEODFfgSXAiylAOziK5kIZwMsJZngXIDlYwC7+LIQTgRYSkbBaQBLO4BdfAkI5wAsJa3gDIDlUQD7/C4VTA9YtuU1ZjtfRGQiTA3Y5os2YWLBXON3V7AA3MyXinAav/jaJIIpxy/VEKYD3MiXhzC/X9wvu2Dm8btgCGutTxFmH7+Th7D+bbtg/vE7cwjr/7YRzsJ3DmH93GPCOW7vWfe4fu+WrNLnN3QIa7ul+AYS1vtl9os9DRCsP7fO+I0Zwvq4lfiOJqzbWuP2Hn+P6/aWGb8Dh7A+1zLjd9AQ1udbZfyOGMK6r3X4+gjr/la4vb33uPa1yPjtHsLa3zJ8OwjrMS1we3fd43pca4zfc0NYj20YX+tEMbbWhoP5xhE2zhPja2w5mm8MYes0EecL/vk2mm8AYeMwcVaNXYfzHUzYOkrEJYL/vg3nO5CwdZI4t9bGtU5C2DhHnF9j6zoFYesUEdcJfvqWn7B1iLiq1u7JCRtHiCtr7F8TE7YOEHGx4PdvWQljnlISRhDsIIzZSkYYQbCHMNQVQIAAAQIUQIAAAQogQIAABRAgQIACCBAgQAEECBCgAAIECFAAAQIEqK+Abz/0+1Nvm3uldQABAgQIENnudQABAgT40oDI+tYBBAgQ4EsDIutbBxAgQIAAkXlQBQgQIMB+QGQeVAECBAjwCUBkHlQBAgQIYjcgMg+qAAECBOGfiAdVgAABAvRPxIMqQIAAAU4EiMyDKkCAAEHsBkTmQRUgQIAg/BPxoAoQIECA/ol4UAUIECDAeda9AxjNqNcZLsMNAAAAAElFTkSuQmCC"/></symbol>
+</svg>
+</aim-assets>
+<style id="aim-engine" data-of="0.6 25f90d38ec76b624">
+@counter-style aim-alpha{system:symbolic;symbols:a b c d e f g h i j k l m n o p q r s t u v w x y z}
+@counter-style aim-ALPHA{system:symbolic;symbols:A B C D E F G H I J K L M N O P Q R S T U V W X Y Z}
+:root{color-scheme:light}
+body{margin:0;background:#fff}
+main,#page-parts,aim-changes,aim-comments{display:block;box-sizing:border-box;margin:0 auto}
+:where(p,h1,h2,h3,h4,h5,h6,td,aside){margin:0;font:normal 10pt/1.15 "Times New Roman",serif;color:canvastext}
+:where(p,h1,h2,h3,h4,h5,h6,td,aside){white-space:pre-wrap;overflow-wrap:break-word;tab-size:36pt;font-kerning:none}
+:where(td:has(>p,>table),aside:has(>p)){white-space:normal}
+:where(p,h1,h2,h3,h4,h5,h6,td):empty::after{content:"\200b"}
+b{font-weight:bold}
+sup,sub{font-size:65%;line-height:0}
+:where(table){border-collapse:collapse}
+:where(td){vertical-align:top;padding:0 5.4pt}
+:where(figure,nav,aim-html,aim-keep){display:block;margin:0;box-sizing:border-box}
+aim-html{position:relative;contain:content;overflow:hidden}
+:where(svg,figure)[style*="--turn:"]{rotate:calc(var(--turn)*1deg)}
+[style*="--flip:h"]{scale:-1 1}
+[style*="--flip:v"]{scale:1 -1}
+[style*="--flip:both"]{scale:-1 -1}
+body{counter-reset:fn en fnt ent}
+a.fn:empty{counter-increment:fn}
+a.fn:empty::after{content:counter(fn);font-size:65%;vertical-align:super;line-height:0}
+a.en:empty{counter-increment:en}
+a.en:empty::after{content:counter(en,lower-roman);font-size:65%;vertical-align:super;line-height:0}
+a.ref,a.fn,a.en,nav a{color:inherit;text-decoration:none}
+aside{margin:2pt 0 6pt 18pt;padding-left:6pt;border-left:1pt solid #d0d0d0}
+aside:not(.en){counter-increment:fnt}
+aside.en{counter-increment:ent}
+aside:not(.en)::before{content:counter(fnt) "\a0"}
+aside.en::before{content:counter(ent,lower-roman) "\a0"}
+aside:has(>p)::before{float:left;margin-right:3pt;font-size:9pt}
+hr.section{border:0;border-top:1px dashed #b0b0b0;margin:12pt 0}
+p:has(>br.page){break-after:page}
+aim-people,aim-ranges,aim-assets{display:none}
+#page-parts,aim-changes,aim-comments{border-top:1px solid #d0d0d0;color:#444;font:9pt/1.4 Arial,sans-serif}
+header::before,footer::before,aim-changes::before,aim-comments::before{display:block;font:bold 8pt/1.8 Arial,sans-serif;color:#777}
+header::before{content:"Header " attr(id)}
+footer::before{content:"Footer " attr(id)}
+aim-changes::before{content:"Suggested changes"}
+aim-comments::before{content:"Comments"}
+aim-change,aim-comment{display:block;margin:0 0 6pt}
+aim-change::before,aim-comment::before{display:block;font:9pt/1.4 Arial,sans-serif;color:#777;content:attr(kind) " " attr(in) attr(of) " " attr(after) " \2013  " attr(by) ", " attr(at)}
+aim-change[why]::after{display:block;font:italic 9pt/1.4 Arial,sans-serif;content:attr(why)}
+aim-comment[on]::before{content:attr(in) " \201c" attr(on) "\201d \2013  " attr(by) ", " attr(at)}
+aim-comment[re]{margin-left:18pt}
+aim-changes :is(p,h1,h2,h3,h4,h5,h6)::before,aim-comments :is(p,h1,h2,h3,h4,h5,h6)::before{content:none!important}
+aim-changes :is(p,h1,h2,h3,h4,h5,h6),aim-comments :is(p,h1,h2,h3,h4,h5,h6){margin:0!important;padding:0!important;text-indent:0!important}
+aim-change ins{color:#1a6b2f}
+aim-change del{color:#a11}
+@media print{#page-parts,aim-changes,aim-comments{display:none}main{padding:0;max-width:none}hr.section{border:0;margin:0;break-before:page}[style*="--break:continuous"]{break-before:auto}}
+@media screen{main{max-width:595.3pt;padding:72pt}#page-parts,aim-changes,aim-comments{max-width:595.3pt;padding:9pt 72pt 9pt 72pt}}
+p{font-family:Calibri,Carlito,Arial,sans-serif}
+:where(p){line-height:1.342}
+:where(p:is(td *)){line-height:1.342}
+h1{font-family:Calibri,Carlito,Arial,sans-serif}
+:where(h1){line-height:1.22}
+.caption{font-family:Calibri,Carlito,Arial,sans-serif}
+:where(.caption){line-height:1.342}
+:where(td){font-family:Calibri,Carlito,Arial,sans-serif;font-size:11pt;line-height:1.342}
+:where(aside){font-family:Calibri,Carlito,Arial,sans-serif;font-size:11pt;line-height:1.342}
+:where(aside.en){font-family:Calibri,Carlito,Arial,sans-serif;font-size:11pt;line-height:1.342}
+figure[style="--at:column right, paragraph 0;--wrap:square 9pt"]{float:right;margin-left:9pt}
+figure[style="background:#eef3fa;border:.75pt solid #1f3864;width:260pt;padding:6pt 9pt;--at:column center, paragraph 24pt;--wrap:top-bottom 6pt"]{padding-top:1pt;padding-bottom:1pt}
+figure[style="background:#eef3fa;border:.75pt solid #1f3864;width:260pt;padding:6pt 9pt;--at:column center, paragraph 24pt;--wrap:top-bottom 6pt"]{margin-left:auto;margin-right:auto}
+</style>
+</body>
+</html>

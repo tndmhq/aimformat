@@ -178,7 +178,7 @@ mirrors the Python modules (`dom.ts`/`parser.ts`/`canonical.ts`/
    regeneration is byte-stable, and the vitest suite asserts the TS
    projection equals the goldens field-for-field (plus `docHash` parity
    over the ok_* conformance kit). Any behavior change on either side
-   surfaces as a reviewed golden diff. On divergence, `spec.md` decides
+   surfaces as a reviewed golden diff. On divergence, `docs/spec-0.5.md` decides
    which implementation is wrong. The `noncanonical-*` fixture tier
    (SDK-built + deterministic string edits) pins agreement on *malformed
    hand-edited* input too — those are exempt from the lint-clean check

@@ -216,7 +216,9 @@ agent note.
 
 ## Format at a glance
 
-The [specification](https://github.com/tndmhq/aimformat/blob/main/spec.md) is one file, and it is executable: every
+The next version, 0.6, has a new grammar: [`spec.md`](https://github.com/tndmhq/aimformat/blob/main/spec.md).
+This toolkit implements the form described in
+[`docs/spec-0.5.md`](https://github.com/tndmhq/aimformat/blob/main/docs/spec-0.5.md). That file is executable: every
 ` ```aim ` snippet in it is linted in CI, the construct reference appendix
 is generated from the same [registry](https://github.com/tndmhq/aimformat/blob/main/src/aimformat/registry.json) that
 drives the linter and the stylesheet, and the conformance suite
@@ -282,7 +284,8 @@ and PPTX import/export.
 
 | Path | What it is |
 |---|---|
-| [`spec.md`](https://github.com/tndmhq/aimformat/blob/main/spec.md) | the normative specification (single file, executable snippets) |
+| [`spec.md`](https://github.com/tndmhq/aimformat/blob/main/spec.md) | the specification of 0.6, with [ten example documents](https://github.com/tndmhq/aimformat/blob/main/tests/fixtures/v06/) |
+| [`docs/spec-0.5.md`](https://github.com/tndmhq/aimformat/blob/main/docs/spec-0.5.md) | the specification that the toolkit implements today (executable snippets) |
 | [`src/aimformat/`](https://github.com/tndmhq/aimformat/blob/main/src/aimformat/) | reference SDK: document ops, verifier, canonical form, CSS generator, ingest/export |
 | [`src/aimformat/registry.json`](https://github.com/tndmhq/aimformat/blob/main/src/aimformat/registry.json) | the machine-readable vocabulary; single source for the linter, stylesheet, and spec appendix |
 | [`tests/`](https://github.com/tndmhq/aimformat/blob/main/tests/) | 598+ tests; [`tests/fixtures/`](https://github.com/tndmhq/aimformat/blob/main/tests/fixtures/) is the conformance suite |

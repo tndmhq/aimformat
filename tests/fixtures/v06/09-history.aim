@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en-GB" data-aim="0.6">
+<head>
+<meta charset="utf-8">
+<title>Minutes</title>
+<meta name="aim-note" content="AIM document 0.6 (aimformat.com). The text is in main, one block per line; its looks are the styles above it. Styles: p, h1-h6, title, list-bullet, list-number, caption, quote, table-grid. Keep every id; give a new block a new one. Never type numbers of lists, headings or notes: they are computed. Suggest changes in aim-changes. Leave aim-engine and the scripts alone. Edit and check with aim (pip install aimformat).">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
+<style id="styles">
+main{--layout:15}
+@page{size:A4;margin:72pt}
+p,h1,.title{font-family:Calibri}
+p{font-size:11pt;--line:1.1;margin:0 0 8pt}
+h1{font-size:14pt;font-weight:bold;color:#1f3864;margin:12pt 0 4pt;break-after:avoid}
+.title{font-size:22pt;color:#1f3864;margin:0 0 10pt}
+.x1{--look:1;background:#ffff00}
+@table table-grid{
+all{--line:1;margin:0;border:.5pt solid #7f7f7f;padding:2pt 5.4pt}
+first-row{font-weight:bold}
+}
+</style>
+</head>
+<body>
+<main>
+<p id="t1mn" class="title">Minutes, 3&nbsp;November 2026</p>
+<p id="p1pr">Present: Berger, Lang, Moser. Excused: Keller.</p>
+<h1 id="h1bd">Budget</h1>
+<p id="b1sh">The shore path costs 420,000 francs, trees included.</p>
+<table id="t2bd" class="table-grid" data-look="first-row"><colgroup><col style="width:200pt"><col style="width:100pt"></colgroup>
+<tr><td>Item</td><td>CHF</td></tr>
+<tr><td>Path</td><td>310,000</td></tr>
+<tr><td>Trees</td><td>110,000</td></tr>
+</table>
+<h1 id="h2nx">Next steps</h1>
+<p id="n2bi">The birds are counted in spring.</p>
+<p id="n1of">Lang asks three gardeners for an offer.</p>
+<p id="n3mt">The next meeting is on <span class="x1">1&nbsp;December</span>.</p>
+</main>
+<aim-people>
+<aim-person id="ab" name="Ada Berger"></aim-person>
+<aim-person id="cl" name="Claude" model="claude-opus-5-6"></aim-person>
+</aim-people>
+<aim-changes>
+<aim-change id="c-3" in="n1of" by="cl" at="2026-11-05T10:28Z" why="As the comment asks.">asks <del>three</del><ins>two</ins> gardeners</aim-change>
+</aim-changes>
+<aim-comments>
+<aim-comment id="m-1" in="n1of" on="three gardeners" by="ab" at="2026-11-05T09:21Z">Two are enough.</aim-comment>
+</aim-comments>
+<style id="aim-engine" data-of="0.6 a5e55cb0a4551c5e">
+@counter-style aim-alpha{system:symbolic;symbols:a b c d e f g h i j k l m n o p q r s t u v w x y z}
+@counter-style aim-ALPHA{system:symbolic;symbols:A B C D E F G H I J K L M N O P Q R S T U V W X Y Z}
+:root{color-scheme:light}
+body{margin:0;background:#fff}
+main,#page-parts,aim-changes,aim-comments{display:block;box-sizing:border-box;margin:0 auto}
+:where(p,h1,h2,h3,h4,h5,h6,td,aside){margin:0;font:normal 10pt/1.15 "Times New Roman",serif;color:canvastext}
+:where(p,h1,h2,h3,h4,h5,h6,td,aside){white-space:pre-wrap;overflow-wrap:break-word;tab-size:36pt;font-kerning:none}
+:where(td:has(>p,>table),aside:has(>p)){white-space:normal}
+:where(p,h1,h2,h3,h4,h5,h6,td):empty::after{content:"\200b"}
+b{font-weight:bold}
+sup,sub{font-size:65%;line-height:0}
+:where(table){border-collapse:collapse}
+:where(td){vertical-align:top;padding:0 5.4pt}
+:where(figure,nav,aim-html,aim-keep){display:block;margin:0;box-sizing:border-box}
+aim-html{position:relative;contain:content;overflow:hidden}
+:where(svg,figure)[style*="--turn:"]{rotate:calc(var(--turn)*1deg)}
+[style*="--flip:h"]{scale:-1 1}
+[style*="--flip:v"]{scale:1 -1}
+[style*="--flip:both"]{scale:-1 -1}
+body{counter-reset:fn en fnt ent}
+a.fn:empty{counter-increment:fn}
+a.fn:empty::after{content:counter(fn);font-size:65%;vertical-align:super;line-height:0}
+a.en:empty{counter-increment:en}
+a.en:empty::after{content:counter(en,lower-roman);font-size:65%;vertical-align:super;line-height:0}
+a.ref,a.fn,a.en,nav a{color:inherit;text-decoration:none}
+aside{margin:2pt 0 6pt 18pt;padding-left:6pt;border-left:1pt solid #d0d0d0}
+aside:not(.en){counter-increment:fnt}
+aside.en{counter-increment:ent}
+aside:not(.en)::before{content:counter(fnt) "\a0"}
+aside.en::before{content:counter(ent,lower-roman) "\a0"}
+aside:has(>p)::before{float:left;margin-right:3pt;font-size:9pt}
+hr.section{border:0;border-top:1px dashed #b0b0b0;margin:12pt 0}
+p:has(>br.page){break-after:page}
+aim-people,aim-ranges,aim-assets{display:none}
+#page-parts,aim-changes,aim-comments{border-top:1px solid #d0d0d0;color:#444;font:9pt/1.4 Arial,sans-serif}
+header::before,footer::before,aim-changes::before,aim-comments::before{display:block;font:bold 8pt/1.8 Arial,sans-serif;color:#777}
+header::before{content:"Header " attr(id)}
+footer::before{content:"Footer " attr(id)}
+aim-changes::before{content:"Suggested changes"}
+aim-comments::before{content:"Comments"}
+aim-change,aim-comment{display:block;margin:0 0 6pt}
+aim-change::before,aim-comment::before{display:block;font:9pt/1.4 Arial,sans-serif;color:#777;content:attr(kind) " " attr(in) attr(of) " " attr(after) " \2013  " attr(by) ", " attr(at)}
+aim-change[why]::after{display:block;font:italic 9pt/1.4 Arial,sans-serif;content:attr(why)}
+aim-comment[on]::before{content:attr(in) " \201c" attr(on) "\201d \2013  " attr(by) ", " attr(at)}
+aim-comment[re]{margin-left:18pt}
+aim-changes :is(p,h1,h2,h3,h4,h5,h6)::before,aim-comments :is(p,h1,h2,h3,h4,h5,h6)::before{content:none!important}
+aim-changes :is(p,h1,h2,h3,h4,h5,h6),aim-comments :is(p,h1,h2,h3,h4,h5,h6){margin:0!important;padding:0!important;text-indent:0!important}
+aim-change ins{color:#1a6b2f}
+aim-change del{color:#a11}
+@media print{#page-parts,aim-changes,aim-comments{display:none}main{padding:0;max-width:none}hr.section{border:0;margin:0;break-before:page}[style*="--break:continuous"]{break-before:auto}}
+@media screen{main{max-width:595.3pt;padding:72pt}#page-parts,aim-changes,aim-comments{max-width:595.3pt;padding:9pt 72pt 9pt 72pt}}
+p{font-family:Calibri,Carlito,Arial,sans-serif}
+:where(p){line-height:1.342}
+:where(p:is(td *)){line-height:1.342}
+h1{font-family:Calibri,Carlito,Arial,sans-serif}
+:where(h1){line-height:1.22}
+.title{font-family:Calibri,Carlito,Arial,sans-serif}
+:where(.title){line-height:1.342}
+:where(td){font-family:Calibri,Carlito,Arial,sans-serif;font-size:11pt;line-height:1.342}
+:where(aside){font-family:Calibri,Carlito,Arial,sans-serif;font-size:11pt;line-height:1.342}
+:where(aside.en){font-family:Calibri,Carlito,Arial,sans-serif;font-size:11pt;line-height:1.342}
+:where(table[class="table-grid"][data-look="first-row"]:not([style]):not(:has(>thead))) :where(td:has(>p)){padding:2pt 5.4pt 2pt 5.4pt}
+:where(table[class="table-grid"][data-look="first-row"]:not([style]):not(:has(>thead))) :where(tr>td){line-height:1.22;padding:2pt 5.4pt 2pt 5.4pt}
+p:where(:is(table[class="table-grid"][data-look="first-row"]:not([style]):not(:has(>thead))) :is(tr>td) *){margin:0;line-height:1.22}
+:where(table[class="table-grid"][data-look="first-row"]:not([style]):not(:has(>thead))) :where(tr>td){border-top:.5pt solid #7f7f7f}
+:where(table[class="table-grid"][data-look="first-row"]:not([style]):not(:has(>thead))) :where(tr>td){border-bottom:.5pt solid #7f7f7f}
+:where(table[class="table-grid"][data-look="first-row"]:not([style]):not(:has(>thead))) :where(:is(thead>tr:first-child,table:not(:has(>thead))>tbody>tr:first-child)>td){border-top:.5pt solid #7f7f7f}
+:where(table[class="table-grid"][data-look="first-row"]:not([style]):not(:has(>thead))) :where(tbody>tr:last-child>td){border-bottom:.5pt solid #7f7f7f}
+:where(table[class="table-grid"][data-look="first-row"]:not([style]):not(:has(>thead))) :where(tr>td){border-left:.5pt solid #7f7f7f}
+:where(table[class="table-grid"][data-look="first-row"]:not([style]):not(:has(>thead))) :where(tr>td){border-right:.5pt solid #7f7f7f}
+:where(table[class="table-grid"][data-look="first-row"]:not([style]):not(:has(>thead))) :where(tr>td:first-child){border-left:.5pt solid #7f7f7f}
+:where(table[class="table-grid"][data-look="first-row"]:not([style]):not(:has(>thead))) :where(tr>td:last-child){border-right:.5pt solid #7f7f7f}
+:where(table[class="table-grid"][data-look="first-row"]:not([style]):not(:has(>thead))) :where(:is(thead>tr:first-child,table:not(:has(>thead))>tbody>tr:first-child)>td){font-weight:bold}
+p:where(:is(table[class="table-grid"][data-look="first-row"]:not([style]):not(:has(>thead))) :is(:is(thead>tr:first-child,table:not(:has(>thead))>tbody>tr:first-child)>td) *){font-weight:bold}
+aim-change[by="ab"]::before{content:attr(kind) " " attr(in) attr(of) " " attr(after) " \2013  " "Ada Berger" ", " attr(at)}
+aim-comment[by="ab"]::before{content:attr(in) " " attr(on) " \2013  " "Ada Berger" ", " attr(at)}
+aim-change[by="cl"]::before{content:attr(kind) " " attr(in) attr(of) " " attr(after) " \2013  " "Claude" ", " attr(at)}
+aim-comment[by="cl"]::before{content:attr(in) " " attr(on) " \2013  " "Claude" ", " attr(at)}
+</style>
+<script type="application/aim-meta+json">
+{"summary":{"doc_hash":"sha256:8499ba1f903e2cafbc60b8b68b766c7eabc4839eb447802e53eac6e894adaf6a","model":"claude-opus-5-6","text":"Budget of the shore path (CHF 420,000) and who asks for offers before 1 December 2026."},"toc":[{"blocks":2,"id":"t1mn","level":1,"title":"","words":10},{"blocks":3,"id":"h1bd","level":1,"title":"Budget","words":17},{"blocks":4,"id":"h2nx","level":1,"title":"Next steps","words":23}],"toc_doc_hash":"sha256:8499ba1f903e2cafbc60b8b68b766c7eabc4839eb447802e53eac6e894adaf6a"}
+</script>
+<script type="application/aim-history+jsonl">
+{"by":"ab","doc_hash":"sha256:242c03c0c9cd21152f528ccf2a0f14e44cec68d05b0da243d34bd82f2688905d","kind":"baseline","label":"created","seq":1,"snapshot":["<html lang=\"en-GB\" data-aim=\"0.6\">","<style id=\"styles\">","main{--layout:15}","@page{size:A4;margin:72pt}","p,h1,.title{font-family:Calibri}","p{font-size:11pt;--line:1.1;margin:0 0 8pt}","h1{font-size:14pt;font-weight:bold;color:#1f3864;margin:12pt 0 4pt;break-after:avoid}",".title{font-size:22pt;color:#1f3864;margin:0 0 10pt}","@table table-grid{","all{--line:1;margin:0;border:.5pt solid #7f7f7f;padding:2pt 5.4pt}","first-row{font-weight:bold}","}","<\/style>","<main>","<p id=\"t1mn\" class=\"title\">Minutes, 3&nbsp;November 2026<\/p>","<p id=\"p1pr\">Present: Berger, Lang, Moser.<\/p>","<h1 id=\"h1bd\">Budget<\/h1>","<p id=\"b1sh\">The shore path costs 420,000 francs.<\/p>","<table id=\"t2bd\" class=\"table-grid\" data-look=\"first-row\"><colgroup><col style=\"width:200pt\"><col style=\"width:100pt\"><\/colgroup>","<tr><td>Item<\/td><td>CHF<\/td><\/tr>","<tr><td>Path<\/td><td>310,000<\/td><\/tr>","<tr><td>Trees<\/td><td>96,000<\/td><\/tr>","<\/table>","<h1 id=\"h2nx\">Next steps<\/h1>","<p id=\"n1of\">Lang asks three gardeners for an offer.<\/p>","<p id=\"n2bi\">The birds are counted in spring.<\/p>","<p id=\"n3mt\">The next meeting is on 1&nbsp;December.<\/p>","<\/main>","<aim-people>","<aim-person id=\"ab\" name=\"Ada Berger\"><\/aim-person>","<\/aim-people>"],"t":"2026-11-03T09:07Z"}
+{"action":"modify","after":"<p id=\"p1pr\">Present: Berger, Lang, Moser. Excused: Keller.<\/p>","batch":"b1","before":"<p id=\"p1pr\">Present: Berger, Lang, Moser.<\/p>","by":"ab","kind":"direct_edit","seq":2,"t":"2026-11-03T10:14Z","target":"p1pr"}
+{"action":"modify","after":"<tr><td>Trees<\/td><td>110,000<\/td><\/tr>","batch":"b1","before":"<tr><td>Trees<\/td><td>96,000<\/td><\/tr>","by":"ab","kind":"direct_edit","line":4,"seq":3,"t":"2026-11-03T11:21Z","target":"t2bd"}
+{"action":"modify","after":".x1{--look:1;background:#ffff00}","batch":"b2","by":"ab","kind":"direct_edit","line":7,"seq":4,"t":"2026-11-03T12:28Z","target":"aim:styles"}
+{"action":"modify","after":"<p id=\"n3mt\">The next meeting is on <span class=\"x1\">1&nbsp;December<\/span>.<\/p>","batch":"b2","before":"<p id=\"n3mt\">The next meeting is on 1&nbsp;December.<\/p>","by":"ab","kind":"direct_edit","seq":5,"t":"2026-11-03T13:35Z","target":"n3mt"}
+{"action":"add","after":"<aim-person id=\"cl\" name=\"Claude\" model=\"claude-opus-5-6\"><\/aim-person>","anchor":{"after":"ab","in":"aim-people"},"batch":"b3","by":"cl","kind":"direct_edit","seq":6,"t":"2026-11-04T08:42Z","target":"cl"}
+{"action":"add","after":"<p id=\"n4se\">Moser books the room.<\/p>","anchor":{"after":"n3mt","in":"main"},"batch":"b3","by":"cl","kind":"direct_edit","seq":7,"t":"2026-11-04T09:49Z","target":"n4se","why":"Asked for in the chat."}
+{"doc_hash":"sha256:7e57c6b42a74491e95e7cc921c06a6892280e1bb9ee71dbf6d23814b61c0c28b","kind":"checkpoint","label":"sent to the board","seq":8,"t":"2026-11-04T10:56Z"}
+{"action":"modify","after":"<p id=\"b1sh\">The shore path costs 420,000 francs, trees included.<\/p>","batch":"b4","before":"<p id=\"b1sh\">The shore path costs 420,000 francs.<\/p>","by":"ab","change":"c-1","decision":"accepted","kind":"resolution","proposed":"<aim-change id=\"c-1\" in=\"b1sh\" by=\"cl\" at=\"2026-11-04T09:00Z\" why=\"The sum contains the trees.\">420,000 francs<ins>, including the trees<\/ins>.<\/aim-change>","seq":9,"t":"2026-11-04T11:03Z","target":"b1sh","tweaked":true}
+{"batch":"b4","by":"ab","change":"c-2","decision":"rejected","kind":"resolution","proposed":"<aim-change id=\"c-2\" kind=\"delete\" of=\"n2bi\" by=\"cl\" at=\"2026-11-04T09:00Z\" why=\"Not decided at the meeting.\"><\/aim-change>","seq":10,"t":"2026-11-04T12:10Z"}
+{"action":"move","batch":"b5","by":"ab","from":{"after":"n1of","in":"main"},"kind":"direct_edit","seq":11,"t":"2026-11-04T13:17Z","target":"n2bi","to":{"after":"h2nx","in":"main"}}
+{"action":"delete","anchor":{"after":"n3mt","in":"main"},"batch":"b5","before":"<p id=\"n4se\">Moser books the room.<\/p>","by":"ab","kind":"direct_edit","seq":12,"t":"2026-11-05T08:24Z","target":"n4se"}
+{"action":"add","after":"<aim-comment id=\"m-1\" in=\"n1of\" on=\"three gardeners\" by=\"ab\" at=\"2026-11-05T09:21Z\">Two are enough.<\/aim-comment>","anchor":{"after":null,"in":"aim-comments"},"batch":"b6","by":"ab","kind":"direct_edit","seq":13,"t":"2026-11-05T09:31Z","target":"m-1"}
+{"changes_hash":"sha256:c48637ea376410a1724f77433141f65d915a19a15b5d8e36db447a509f1266fc","doc_hash":"sha256:8499ba1f903e2cafbc60b8b68b766c7eabc4839eb447802e53eac6e894adaf6a","kind":"checkpoint","label":"reviewed","seq":14,"t":"2026-11-05T10:38Z"}
+</script>
+</body>
+</html>
