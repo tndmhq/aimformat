@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <title>Annual report 2026</title>
-<meta name="aim-note" content="AIM document 0.6 (aimformat.com). The text is in main, one block per line; its looks are the styles above it. Styles: p, h1-h6, title, list-bullet, list-number, caption, quote, table-grid. Keep every id; give a new block a new one. Never type numbers of lists, headings or notes: they are computed. Suggest changes in aim-changes. Leave aim-engine and the scripts alone. Edit and check with aim (pip install aimformat).">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
+<meta name="aim-note" content="AIM document 0.6 (aimformat.com). The text is in main, one block per line; its looks are the styles above it. Styles: p, h1-h6, title, list-bullet, list-number, caption, quote, table-grid. Keep every id; give a new block a new one. Never type numbers of lists, headings or notes: they are computed. Suggest changes in aim-changes. Leave aim-engine and the scripts alone. Tools: aimformat.com.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
 <style id="styles">
 main{--layout:15;--odd-even:on}
 @page{size:A4;margin:85pt 72pt;--header:hd1;--header-first:none;--header-even:hd2;--footer:ft1;--footer-first:none;--footer-even:ft1;--first-page:on;--header-at:42.5pt;--footer-at:42.5pt;--page-number:lower-roman}
 @page body{--first-page:off;--page-number:decimal;--page-start:1}
 @page two{--first-page:off;--columns:2 18pt line;--page-number:decimal}
 @page wide{size:A4 landscape;margin:72pt 85pt;--header:hd3;--header-even:hd3;--footer:inherit;--first-page:off;--page-number:decimal}
-@page notes{size:419.55pt 595.3pt;margin:48pt;border:.5pt solid #7f7f7f;--header:none;--header-even:none;--first-page:off;--page-number:decimal;--line-numbers:5 gap 18pt page;--border-at:page 24pt}
+@page notes{size:A5;margin:48pt;border:.5pt solid #7f7f7f;--header:none;--header-even:none;--first-page:off;--page-number:decimal;--line-numbers:5 gap 18pt page;--border-at:page 24pt}
 p,h1,.title{font-family:Cambria}
 p{font-size:11pt;--line:1.15;margin:0 0 7pt}
 h1{font-size:16pt;font-weight:bold;color:#1f3864;margin:12pt 0 6pt;break-after:avoid}
@@ -62,87 +62,6 @@ first-row{font-weight:bold;background:#d9e2f3}
 <p class="footer"><span data-field="PAGE">1</span></p>
 </footer>
 </section>
-<style id="aim-engine" data-of="0.6 2ab1ca28d5652008">
-@counter-style aim-alpha{system:symbolic;symbols:a b c d e f g h i j k l m n o p q r s t u v w x y z}
-@counter-style aim-ALPHA{system:symbolic;symbols:A B C D E F G H I J K L M N O P Q R S T U V W X Y Z}
-:root{color-scheme:light}
-body{margin:0;background:#fff}
-main,#page-parts,aim-changes,aim-comments{display:block;box-sizing:border-box;margin:0 auto}
-:where(p,h1,h2,h3,h4,h5,h6,td,aside){margin:0;font:normal 10pt/1.15 "Times New Roman",serif;color:canvastext}
-:where(p,h1,h2,h3,h4,h5,h6,td,aside){white-space:pre-wrap;overflow-wrap:break-word;tab-size:36pt;font-kerning:none}
-:where(td:has(>p,>table),aside:has(>p)){white-space:normal}
-:where(p,h1,h2,h3,h4,h5,h6,td):empty::after{content:"\200b"}
-b{font-weight:bold}
-sup,sub{font-size:65%;line-height:0}
-:where(table){border-collapse:collapse}
-:where(td){vertical-align:top;padding:0 5.4pt}
-:where(figure,nav,aim-html,aim-keep){display:block;margin:0;box-sizing:border-box}
-aim-html{position:relative;contain:content;overflow:hidden}
-:where(svg,figure)[style*="--turn:"]{rotate:calc(var(--turn)*1deg)}
-[style*="--flip:h"]{scale:-1 1}
-[style*="--flip:v"]{scale:1 -1}
-[style*="--flip:both"]{scale:-1 -1}
-body{counter-reset:fn en fnt ent}
-a.fn:empty{counter-increment:fn}
-a.fn:empty::after{content:counter(fn);font-size:65%;vertical-align:super;line-height:0}
-a.en:empty{counter-increment:en}
-a.en:empty::after{content:counter(en,lower-roman);font-size:65%;vertical-align:super;line-height:0}
-a.ref,a.fn,a.en,nav a{color:inherit;text-decoration:none}
-aside{margin:2pt 0 6pt 18pt;padding-left:6pt;border-left:1pt solid #d0d0d0}
-aside:not(.en){counter-increment:fnt}
-aside.en{counter-increment:ent}
-aside:not(.en)::before{content:counter(fnt) "\a0"}
-aside.en::before{content:counter(ent,lower-roman) "\a0"}
-aside:has(>p)::before{float:left;margin-right:3pt;font-size:9pt}
-hr.section{border:0;border-top:1px dashed #b0b0b0;margin:12pt 0}
-p:has(>br.page){break-after:page}
-aim-people,aim-ranges,aim-assets{display:none}
-#page-parts,aim-changes,aim-comments{border-top:1px solid #d0d0d0;color:#444;font:9pt/1.4 Arial,sans-serif}
-header::before,footer::before,aim-changes::before,aim-comments::before{display:block;font:bold 8pt/1.8 Arial,sans-serif;color:#777}
-header::before{content:"Header " attr(id)}
-footer::before{content:"Footer " attr(id)}
-aim-changes::before{content:"Suggested changes"}
-aim-comments::before{content:"Comments"}
-aim-change,aim-comment{display:block;margin:0 0 6pt}
-aim-change::before,aim-comment::before{display:block;font:9pt/1.4 Arial,sans-serif;color:#777;content:attr(kind) " " attr(in) attr(of) " " attr(after) " \2013  " attr(by) ", " attr(at)}
-aim-change[why]::after{display:block;font:italic 9pt/1.4 Arial,sans-serif;content:attr(why)}
-aim-comment[on]::before{content:attr(in) " \201c" attr(on) "\201d \2013  " attr(by) ", " attr(at)}
-aim-comment[re]{margin-left:18pt}
-aim-changes :is(p,h1,h2,h3,h4,h5,h6)::before,aim-comments :is(p,h1,h2,h3,h4,h5,h6)::before{content:none!important}
-aim-changes :is(p,h1,h2,h3,h4,h5,h6),aim-comments :is(p,h1,h2,h3,h4,h5,h6){margin:0!important;padding:0!important;text-indent:0!important}
-aim-change ins{color:#1a6b2f}
-aim-change del{color:#a11}
-@media print{#page-parts,aim-changes,aim-comments{display:none}main{padding:0;max-width:none}hr.section{border:0;margin:0;break-before:page}[style*="--break:continuous"]{break-before:auto}}
-@media screen{main{max-width:595.3pt;padding:85pt 72pt}#page-parts,aim-changes,aim-comments{max-width:595.3pt;padding:9pt 72pt 9pt 72pt}}
-p{font-family:Cambria,Caladea,Georgia,serif}
-:where(p){line-height:1.345}
-:where(p:is(td *)){line-height:1.345}
-h1{font-family:Cambria,Caladea,Georgia,serif}
-:where(h1){line-height:1.17}
-.title{font-family:Cambria,Caladea,Georgia,serif}
-:where(.title){line-height:1.345}
-:where(.header){tab-size:346.3pt}
-:where(td){font-family:Cambria,Caladea,Georgia,serif;font-size:11pt;line-height:1.345}
-:where(aside){font-family:Cambria,Caladea,Georgia,serif;font-size:11pt;line-height:1.345}
-:where(aside.en){font-family:Cambria,Caladea,Georgia,serif;font-size:11pt;line-height:1.345}
-:where(table[class="table-grid"][data-look="first-row"]:not([style]):has(>thead)) :where(td:has(>p)){padding:2pt 5.4pt 2pt 5.4pt}
-:where(table[class="table-grid"][data-look="first-row"]:not([style]):has(>thead)) :where(tr>td){line-height:1.17;padding:2pt 5.4pt 2pt 5.4pt}
-p:where(:is(table[class="table-grid"][data-look="first-row"]:not([style]):has(>thead)) :is(tr>td) *){margin:0;line-height:1.17}
-:where(table[class="table-grid"][data-look="first-row"]:not([style]):has(>thead)) :where(tr>td){border-top:.5pt solid #7f7f7f}
-:where(table[class="table-grid"][data-look="first-row"]:not([style]):has(>thead)) :where(tr>td){border-bottom:.5pt solid #7f7f7f}
-:where(table[class="table-grid"][data-look="first-row"]:not([style]):has(>thead)) :where(:is(thead>tr:first-child,table:not(:has(>thead))>tbody>tr:first-child)>td){border-top:.5pt solid #7f7f7f}
-:where(table[class="table-grid"][data-look="first-row"]:not([style]):has(>thead)) :where(tbody>tr:last-child>td){border-bottom:.5pt solid #7f7f7f}
-:where(table[class="table-grid"][data-look="first-row"]:not([style]):has(>thead)) :where(tr>td){border-left:.5pt solid #7f7f7f}
-:where(table[class="table-grid"][data-look="first-row"]:not([style]):has(>thead)) :where(tr>td){border-right:.5pt solid #7f7f7f}
-:where(table[class="table-grid"][data-look="first-row"]:not([style]):has(>thead)) :where(tr>td:first-child){border-left:.5pt solid #7f7f7f}
-:where(table[class="table-grid"][data-look="first-row"]:not([style]):has(>thead)) :where(tr>td:last-child){border-right:.5pt solid #7f7f7f}
-:where(table[class="table-grid"][data-look="first-row"]:not([style]):has(>thead)) :where(:is(thead>tr:first-child,table:not(:has(>thead))>tbody>tr:first-child)>td){background:#d9e2f3;font-weight:bold}
-p:where(:is(table[class="table-grid"][data-look="first-row"]:not([style]):has(>thead)) :is(:is(thead>tr:first-child,table:not(:has(>thead))>tbody>tr:first-child)>td) *){font-weight:bold}
-p[style="--tabs:clear 451.3pt, 671.9pt right"][class="header"]{tab-size:649.4pt}
-:where(#s1bd~*){page:body}
-:where(#s2tw~*){page:two}
-:where(#s3wd~*){page:wide}
-:where(#s4nt~*){page:notes}
-</style>
+<style id="aim-engine" data-of="0.6">:root{color-scheme:light}body{margin:0;background:#fff}main,#page-parts{display:block;box-sizing:border-box;margin:0 auto}:where(p,h1,td){margin:0;font:normal 10pt/1.15 "Times New Roman",serif;color:canvastext;white-space:pre-wrap;overflow-wrap:break-word;tab-size:36pt;font-kerning:none}:where(table){border-collapse:collapse}:where(td){vertical-align:top;padding:0 5.4pt}hr{border:0;border-top:1px dashed #b0b0b0;margin:12pt 0}p:has(>br.page){break-after:page}#page-parts{border-top:1px solid #d0d0d0;color:#444;font:9pt/1.4 Arial,sans-serif}header::before,footer::before{display:block;font:bold 8pt/1.8 Arial,sans-serif;color:#777}header::before{content:"Header " attr(id)}footer::before{content:"Footer " attr(id)}@media print{#page-parts{display:none}main{padding:0;max-width:none}hr{border:0;margin:0;break-before:page}[style*="--break:continuous"]{break-before:auto}}@media screen{main{max-width:595.3pt;padding:85pt 72pt}#page-parts{max-width:595.3pt;padding:9pt 72pt 9pt 72pt}}p{font-family:Cambria,Caladea,Georgia,serif}:where(p){line-height:1.345}:where(td){font-family:Cambria,Caladea,Georgia,serif;font-size:11pt;line-height:1.345}:where(table.table-grid>*>tr>td){line-height:1.17;padding:2pt 5.4pt;border:.5pt solid #7f7f7f}:where(table.table-grid[data-look~=first-row]>:is(thead,tbody:not(thead+*))>tr:first-child>td){background:#d9e2f3;font-weight:bold}h1{font-family:Cambria,Caladea,Georgia,serif}:where(h1){line-height:1.17}.title{font-family:Cambria,Caladea,Georgia,serif}:where(.title){line-height:1.345}:where(.header){tab-size:346.3pt}p.header[style="--tabs:clear 451.3pt, 671.9pt right"]{tab-size:566.9pt}:where(#s1bd~*){page:body}:where(#s2tw~*){page:two}:where(#s3wd~*){page:wide}:where(#s4nt~*){page:notes}</style>
 </body>
 </html>

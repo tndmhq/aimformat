@@ -30,9 +30,15 @@ section 20 of the spec lists what becomes of each construct. Decks stay in the
 - **Kept Word parts** stay in the file after an import, so that an export
   changes only what was edited, and so that the text of the first version is not
   stored twice.
+- **What a person sees is what an agent reads.** The rules for browsers are made
+  by one fixed procedure, and a checker compares all of them. The hash covers
+  the title, the properties and every byte of the pictures.
+- **Security.** Closed lists for every element and attribute, wherever it
+  stands; the content policy stops forms too; the CSS of an HTML block is read
+  token by token.
 - **Closed tables** in `src/aimformat/registry-0.6.json`, from which Appendix A
-  is made. **Ten example documents** and 113 wrong twins in
-  `tests/fixtures/v06/`. `scripts/v06.py` checks all of them.
+  is made. **Ten example documents** and 193 wrong twins, 42 of them hostile
+  files, in `tests/fixtures/v06/`. `scripts/v06.py` checks all of them.
 
 ### Toolkit, still in the previous form
 

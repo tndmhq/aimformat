@@ -33,23 +33,33 @@ points below; until he does, they are the draft's answers, each marked
 | the start number of pages falls back to `@page` | every section would begin again | `--page-start` never falls back |
 | line grid as a setting of the document | Word has it per section | `--grid` in `@page` |
 | `--based-on:p` on each style | the common case costs tokens | left out when it is the default |
+| a fingerprint of the styles on `aim-engine` | the rules themselves could say anything, and most of what they are made from was not in it | a checker makes them again and compares all of them |
+| pictures outside the hash, since their ids are hashes | six digits can be hit by trying, and `viewBox` was free | a hashed line for each picture, with the whole hash |
+| rows and cells by number | a row added by hand moves the numbers, and the wrong row is deleted | the first words beside the number |
+| a format change says what is new | "no style" could not be said | `as` always names the style |
+| highlight and shading in one property | shading in a highlight colour came back as highlight | `--highlight` by name, `background` for shading |
 
 ## Forms designed while writing
 
+The file: a closed list of `meta`; no HTML comments; what only programs read last,
+on one line each.
 Styles: escapes in quoted text; classes that begin with a digit or clash; one-off
 outline levels; the strength of `p` and of the parts of table styles; the three
 steps of counting; `--add-space`, `--page-start`, `--run-in`, `--fit`, `--complex`
 and the other properties that CSS lacks; the names of kinds of line.
 Text: nesting of marks; `<br class="clear">`; `data-sym`; notes with a mark of
-their own; what a cross-reference shows; attributes and kinds of form controls;
+their own; what a cross-reference shows, seen from where it stands; attributes and kinds of form controls;
 title and gallery of a contents list; properties of the document in the head.
 Tables: what `td` may say when it holds blocks; borders on a table and in parts.
 Changes: places as numbers and what happens to them; notes that come with an
-insertion; words that lose all marks; the second empty block of a split; `after`
-in tables; the order of several additions.
-History: `line` in `modify`; `follow`; a history that begins again; the event
-`upgrade`; the manifest of the kept parts; the fingerprint of the browser rules.
-Security: the lists for drawings and HTML blocks; the limits.
+insertion; where new words go; words that lose all marks; the second empty block of
+a split; what moves with a join; `after` in tables, beside notes and floating
+things; added columns; the order of several additions.
+History: `line` in `modify`; `follow`; `base` in the event of a dependent change; a
+history that begins again; the event `upgrade`; the manifest of the kept parts; the
+version of the browser rules. `superseded` is gone: a change is accepted or
+rejected.
+Security: the lists for drawings, formulas and HTML blocks; the limits.
 All of the table "What became of 0.5".
 
 ## Left for a later step
@@ -61,9 +71,20 @@ right-to-left text; slides.
 ## Size
 
 Counted with o200k over the ten documents, styles and text without what stands
-behind it: 9,414 tokens. The same text in the 0.5 form, written by a script that
+behind it: 9,395 tokens. The same text in the 0.5 form, written by a script that
 imitates today's importer (fonts, sizes and colours on every element; no number
-formats, table styles, section setups or references), takes 9,169, and 5,702
-without any look. The text and tags in `main` alone are 6,399; the
-styles, 2,632, are a fixed cost that these one-page documents hardly share out.
-Pending changes cost 997 against 1,973.
+formats, table styles, section setups or references), takes 9,159, and 5,705
+without any look. The text and tags in `main` alone are 6,402; the
+styles, 2,610, are a fixed cost that these one-page documents hardly share out.
+Pending changes cost 1,005 against 1,973.
+
+What `cat` prints of the ten files: 25,885 tokens, of which 13,087 stand before the
+end of the comments. Before the browser rules were cut to what a document needs and
+the pictures, the history and the kept parts were put behind them, it was 40,412
+with 13,029 at the front. The browser rules alone went from 21,269 to 6,267.
+
+Shortenings that were measured and left: widths of columns in one attribute saves
+1.3 %, lengths without `pt` 1.3 % (and is no CSS), no end tags 4.7 % and no quotes
+4.4 % (both make hand edits fragile), no ids where nothing names a block 5.7 % (an
+agent then has no address for it). A note for agents of 40 words in place of 62
+would save 43 tokens in each file.
