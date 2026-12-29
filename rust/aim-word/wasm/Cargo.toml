@@ -1,0 +1,20 @@
+[package]
+name = "aim-word-wasm"
+description = "Word files to .aim documents and back, for browsers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+name = "aim_word"
+crate-type = ["cdylib"]
+doc = false
+
+[dependencies]
+aim-word = { path = ".." }
+
+[lints]
+workspace = true

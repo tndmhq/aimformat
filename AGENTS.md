@@ -51,6 +51,9 @@ technical content only (see Governance below).
   the ok/nok conformance kit (regenerate via `scripts/gen_fixtures.py`);
   [`tests/fixtures/v06/`](tests/fixtures/v06/) holds the ten documents and the
   wrong twins of 0.6, checked by `scripts/v06.py`.
+- [`rust/aim-word/`](rust/aim-word/) — the converter between Word files and
+  0.6, one Rust source for Python (`aimformat-word`) and for browsers. A
+  prototype; how to build and test it stands at the top of its `src/lib.rs`.
 - [`examples/`](examples/) — SDK-generated (`scripts/gen_examples.py`).
 - [`AGENTS.md`](AGENTS.md) — this file; **canonical home of the shared
   conventions** below.
