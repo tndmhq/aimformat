@@ -24,7 +24,8 @@ merges everything.
 
 ## What to check (aimformat-specific)
 
-1. **Spec conformance.** `spec.md` is normative. Behavior changes must match
+1. **Spec conformance.** Until the toolkit moves to 0.6 (`spec.md`),
+   `docs/spec-0.5.md` is normative for the code. Behavior changes must match
    it (or change it in the same PR — never let SDK and spec diverge).
    Appendix A is generated from `src/aimformat/registry.json`
    (`scripts/gen_spec_appendix.py`); flag any hand-edit.

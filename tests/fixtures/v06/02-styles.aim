@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en-GB" data-aim="0.6">
+<head>
+<meta charset="utf-8">
+<title>House style</title>
+<meta name="aim-note" content="AIM document 0.6, aimformat.com. The text is in main, one block per line; its looks are the styles above. Keep ids; give new blocks one. Never type list or note numbers. Suggest changes in aim-changes. Leave aim-engine and scripts alone.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<style id="styles">
+main{--layout:15;--tab:36pt;hyphens:auto}
+@page{size:A4;margin:72pt}
+@list bullet{
+1{--text:"•";padding-left:18pt;text-indent:-18pt}
+2{--text:"–";padding-left:36pt;text-indent:-18pt}
+}
+p,h1,h2,.lead,.title{font-family:Georgia}
+p{font-size:10.5pt;--line:1.2;margin:0 0 7pt;text-align:justify}
+h1{font-size:15pt;font-weight:bold;color:#1f3864;margin:16pt 0 5pt;break-after:avoid;break-inside:avoid}
+h2{font-size:11.5pt;font-weight:bold;font-style:italic;margin:10pt 0 3pt;break-after:avoid}
+.title{font-size:24pt;color:#1f3864;--line:1;margin:0 0 4pt;text-align:left}
+.lead{--next:p;font-size:12pt;color:#404040;margin:0 0 14pt;text-align:left;border-bottom:.5pt solid #1f3864;--border-gap:6pt}
+.list-bullet{margin:0 0 3pt;text-align:left;--list:bullet 1}
+.warning-box{--name:"Warning box";--based-on:none;--next:p;background:#fff4e5;margin:8pt 0;text-align:left;padding-left:9pt;padding-right:9pt;border:.75pt solid #c55a11;--border-gap:6pt}
+.quote{font-style:italic;color:#404040;padding-left:36pt;padding-right:36pt}
+.appendix-heading{font-variant:small-caps;break-before:page;--outline:1}
+.term{--on:text;font-weight:bold;color:#1f3864}
+.quote-char{--on:text;--link:quote;font-style:italic;color:#404040}
+.x1{--look:1;--highlight:yellow}
+.x2{--look:1;text-align:left}
+</style>
+</head>
+<body>
+<main>
+<p id="t1ht" class="title">House style</p>
+<p id="l5ad" class="lead">How we set our documents, on one page. Everything here is a style or a one-off; nothing is typed by hand.</p>
+<h1 id="p2ar">Paragraphs</h1>
+<p id="b3dy">Body text is set in Georgia, justified, with 7&nbsp;points between paragraphs. A <span class="term">defined term</span> is bold and blue. A word that is still <span class="x1">to be checked</span> gets a highlight, and <span class="quote-char">a short quotation</span> is italic.</p>
+<p id="q6te" class="quote">A quotation of its own stands between wider margins.</p>
+<p id="w7ar" class="warning-box">Do not send a draft to a client without the word “draft” in the header.</p>
+<h2 id="l8st">Lists</h2>
+<p id="i1ta" class="list-bullet">A point begins with a capital letter.</p>
+<p id="i2tb" class="list-bullet">Points of one list are parallel:</p>
+<p id="i3tc" class="list-bullet" style="--list:bullet 2">all sentences, or</p>
+<p id="i4td" class="list-bullet" style="--list:bullet 2">all fragments.</p>
+<p id="i5te" class="list-bullet">A list has at least two points.</p>
+<h1 id="c9ha">Characters</h1>
+<p id="u4nd" class="x2">Underlined <u>once</u>, <span style="--underline:double">twice</span>, <span style="--underline:wave #c00000">in red waves</span>; <s>struck</s>; H<sub>2</sub>O and E&nbsp;=&nbsp;mc<sup>2</sup>; <span style="text-transform:uppercase">capitals</span> and <span style="font-variant:small-caps">Small Capitals</span>; <span style="letter-spacing:2pt">spaced</span>; <span style="vertical-align:3pt">raised</span>; <span style="border:.5pt solid #595959">boxed</span>; <span style="font-family:Arial;font-size:9pt">another font</span>; <span data-sym="Wingdings f0fc">✓</span> from a symbol font.</p>
+<p id="h5yp">Long words are broken automatically, for example at the places marked in Donau&shy;dampf&shy;schiff&shy;fahrt; a hard hyphen that never breaks stands in A‑4. <span style="display:none">This sentence is hidden.</span></p>
+<p id="r6tl" lang="ar" dir="rtl">هذه فقرة تُقرأ من اليمين إلى اليسار.</p>
+<h1 id="a7px" class="appendix-heading">Colours</h1>
+<p id="z8zz" style="color:#1f3864;text-align:center">Blue 1f3864, orange c55a11, grey 404040</p>
+</main>
+<style id="aim-engine" data-of="0.6">:root{color-scheme:light}body{margin:0;background:#fff}main{display:block;box-sizing:border-box;margin:0 auto}:where(p,h1,h2){margin:0;font:normal 10pt/1.15 "Times New Roman",serif;color:canvastext;white-space:pre-wrap;overflow-wrap:break-word;tab-size:36pt;font-kerning:none}sup,sub{font-size:65%;line-height:0}@media print{main{padding:0;max-width:none}}@media screen{main{max-width:595.3pt;padding:72pt}}main{counter-reset:n-bullet-1 0 n-bullet-2 0}p{font-family:Georgia,Georgia,serif}:where(p){line-height:1.368}h1,h2{font-family:Georgia,Georgia,serif}:where(h1,h2){line-height:1.14}.lead,.title{font-family:Georgia,Georgia,serif}:where(.lead){line-height:1.368;padding-bottom:6pt}:where(.title){line-height:1.14}:where(.list-bullet){counter-increment:n-bullet-1;counter-set:n-bullet-2 0}:where(.list-bullet)::before{content:"•";display:inline-block;text-indent:0;min-width:18pt}p:where(.list-bullet){padding-left:18pt;text-indent:-18pt}:where(.warning-box){padding-top:6pt;padding-bottom:6pt}.x1{background:#ffff00}p.list-bullet[style="--list:bullet 2"]{counter-increment:n-bullet-2;padding-left:36pt;text-indent:-18pt}p.list-bullet[style="--list:bullet 2"]::before{content:"–";display:inline-block;text-indent:0;min-width:18pt}span[style="--underline:double"]{text-decoration:underline double}span[style="--underline:wave #c00000"]{text-decoration:underline wavy #c00000}</style>
+</body>
+</html>

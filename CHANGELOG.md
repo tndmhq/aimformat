@@ -5,14 +5,53 @@ version tracks the spec version it implements (0.x minors may break).
 
 ## 0.6.0 — unreleased
 
-Spec v0.6. Decisions IMPORT-D9 to IMPORT-D16 in `docs/log/` (2026-10-01);
-IMPORT-D13 and IMPORT-D15 are superseded by IMPORT-D13b and IMPORT-D15b
-(2026-11-05). Every v0.5 document stays valid and unchanged, and nothing is
-migrated. Documents these importers write declare 0.6, which a 0.5 tool
-reports as a newer version (S002) with an unknown event kind (H003). A 0.6
-document saved with a heading or a slide carries a meta block with a TOC and
-no summary, which a 0.5 tool reports as M004 (v0.5 required a summary), so a
-tool that reads such files moves to 0.6 with or before this release.
+**0.6 breaks with 0.5.** An earlier draft of this section promised that every
+0.5 document stays valid and that nothing is migrated. That no longer holds.
+[`spec.md`](spec.md) is a new grammar, made so that a Word document keeps its
+styles, numbering, sections, notes, fields, references, tracked changes and
+comments in a form that people and agents can read and edit. `aim upgrade` will
+convert a 0.5 document once, with its pending proposals and its history;
+section 20 of the spec lists what becomes of each construct. Decks stay in the
+0.5 form until slides are revised.
+
+### Specification
+
+- **[`spec.md`](spec.md) is rewritten.** The previous text is
+  [`docs/spec-0.5.md`](docs/spec-0.5.md) and stays the reference for the code in
+  this repository until the toolkit moves.
+- **Styles.** Looks are named styles in a small, closed part of CSS before the
+  text. The utility classes, the theme block and the settings block are gone.
+- **One block per line in `main`**, addressed by `id`. Lists are numbered
+  paragraphs whose numbers are computed. Rows and cells have addresses.
+- **Beside the text**: headers and footers, people, changes, comments,
+  bookmarks, options of form controls, pictures.
+- **Pending changes** state only what is new, and tracked changes from Word and
+  proposals from agents are one thing.
+- **Kept Word parts** stay in the file after an import, so that an export
+  changes only what was edited, and so that the text of the first version is not
+  stored twice.
+- **What a person sees is what an agent reads.** The rules for browsers are made
+  by one fixed procedure, and a checker compares all of them. The hash covers
+  the title, the properties and every byte of the pictures.
+- **The history explains the pending changes too.** The first event of a
+  decision holds the change; a checker follows the lane backwards, compares the
+  states of a base, and asks whether a change can have led to its event.
+- **Security.** Closed lists for every element and attribute, wherever it
+  stands; the content policy stops forms too; the CSS of an HTML block is read
+  token by token. Every number has a largest value, which is checked before
+  anything is computed with it. Text gets into the rules for browsers only as an
+  escaped string, and the finished rules are read back against a list (A.19).
+- **Closed tables** in `src/aimformat/registry-0.6.json`, from which Appendix A
+  is made. **Ten example documents** and 249 wrong twins, 58 of them hostile
+  files, in `tests/fixtures/v06/`. `scripts/v06.py` checks all of them.
+
+### Toolkit, still in the previous form
+
+The entries below describe the first draft of 0.6 (0.5 with the `baseline`
+event and a compact outline), which is what the code does today. Decisions
+IMPORT-D9 to IMPORT-D16 in `docs/log/` (2026-10-01); IMPORT-D13 and IMPORT-D15
+are superseded by IMPORT-D13b and IMPORT-D15b (2026-11-05). Section numbers
+refer to `docs/spec-0.5.md`.
 
 - **New `baseline` history event (§6.9).** It makes the current state the
   origin of the log and carries that state once, as a `snapshot` of exactly

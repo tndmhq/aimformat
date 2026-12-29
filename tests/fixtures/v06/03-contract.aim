@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en-GB" data-aim="0.6">
+<head>
+<meta charset="utf-8">
+<title>Services agreement</title>
+<meta name="aim-note" content="AIM document 0.6, aimformat.com. The text is in main, one block per line; its looks are the styles above. Keep ids; give new blocks one. Never type list or note numbers. Suggest changes in aim-changes. Leave aim-engine and scripts alone.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<style id="styles">
+main{--layout:15;--tab:36pt}
+@page{size:A4;margin:72pt 72pt 72pt 90pt;--header:hd1;--footer:ft1;--header-at:35.4pt;--footer-at:35.4pt}
+@list legal{
+1{--text:"%1.";padding-left:36pt;text-indent:-36pt}
+2{--text:"%1.%2";font-weight:normal;padding-left:36pt;text-indent:-36pt}
+3{--text:"(%3)";--kind:lower-alpha;padding-left:72pt;text-indent:-36pt}
+4{--text:"(%4)";--kind:lower-roman;padding-left:108pt;text-indent:-36pt}
+}
+@list party{
+1{--text:"(%1)";padding-left:36pt;text-indent:-36pt}
+}
+@list party/schedule{
+1{--start:3}
+}
+p,h1,.clause,.title{font-family:"Times New Roman"}
+p{font-size:10.5pt;--line:1.15;margin:6pt 0 0;text-align:justify}
+h1{font-size:11pt;font-weight:bold;color:#1f3864;text-transform:uppercase;margin:16pt 0 2pt;break-after:avoid;--list:legal 1}
+.title{font-size:20pt;color:#1f3864;margin:0 0 12pt;text-align:center}
+.clause{--list:legal 2}
+.sub-clause{--list:legal 3}
+.party{--list:party 1}
+.toc-1{margin:2pt 0 0;text-align:left;--tabs:22pt left, 433pt right dot}
+.toc-heading{font-weight:bold;color:#1f3864;margin:12pt 0 4pt;text-align:left}
+.header{font-size:9pt;color:#595959;margin:0;text-align:right}
+.footer{font-size:9pt;color:#595959;margin:0;text-align:center}
+.footnote-text{font-size:9pt;--line:1;margin:0}
+.defined-term{--on:text;font-weight:bold}
+</style>
+</head>
+<body>
+<main>
+<p id="t4sa" class="title">Services agreement</p>
+<p id="b1tw" style="text-align:center">dated <span id="d5te">1&nbsp;September&nbsp;2026</span></p>
+<p id="p1mn" class="party"><b>Northlight Analytics Ltd</b>, a company registered in Dublin (the “<span class="defined-term">Provider</span>”); and</p>
+<p id="p2kw" class="party"><b>Hafen Logistik GmbH</b>, a company registered in Hamburg (the “<span class="defined-term">Customer</span>”).</p>
+<nav id="t0c1" data-field='TOC \o "1-1" \h \z'>
+<p class="toc-heading">Contents</p>
+<p class="toc-1"><a href="#h1sv">1	Services	1</a></p>
+<p class="toc-1"><a href="#h4x2">2	Fees and payment	1</a></p>
+<p class="toc-1"><a href="#h7tm">3	Term and termination	2</a></p>
+</nav>
+<h1 id="h1sv">Services</h1>
+<p id="c1ps" class="clause">The Provider performs the services described in Schedule&nbsp;1 (the “<span class="defined-term">Services</span>”) with the care of an experienced professional.</p>
+<p id="c1rp" class="clause">The Provider reports once a month:</p>
+<p id="s1wk" class="sub-clause">the work done in the month;</p>
+<p id="s2hr" class="sub-clause">the hours spent, by person; and</p>
+<p id="s3pl" class="sub-clause">the plan for the next month.</p>
+<h1 id="h4x2">Fees and payment</h1>
+<p id="k2ma" class="clause">Each invoice is payable within <span id="b3xy" data-name="PaymentTerm">thirty (30) days</span> of receipt.<a class="fn" href="#n3qa"></a></p>
+<aside id="n3qa">An invoice sent by e-mail counts as received on the next working day.</aside>
+<p id="w9re" class="clause">If an amount due under clause <a class="ref" href="#k2ma">2.1</a> is not paid within <a class="ref" href="#b3xy" data-show="text">thirty (30) days</a>, the Provider may charge interest at <b>5%</b> a year<a class="fn" href="#n8fe"></a> and suspend the reports under clause <a class="ref" href="#s2hr" data-show="number-full">1.2(b)</a>.</p>
+<aside id="n8fe">
+<p class="footnote-text">Interest runs from the due date.</p>
+<p class="footnote-text">It is calculated on the days elapsed, on the basis of a year of 365&nbsp;days.</p>
+</aside>
+<p id="u6pl">This paragraph has no number and does not interrupt the numbering of the clauses.</p>
+<p id="v2cu" class="clause">The Provider may change its rates once a year with three months’ notice.</p>
+<h1 id="h7tm">Term and termination</h1>
+<p id="c7sd" class="clause">This agreement starts on <a class="ref" href="#d5te" data-show="text">1&nbsp;September&nbsp;2026</a> and runs for two years.</p>
+<p id="c7tm" class="clause">Either party may terminate it with effect from the end of a month:</p>
+<p id="s7nt" class="sub-clause">with three months’ notice; or</p>
+<p id="s7br" class="sub-clause">at once, if the other party breaches clause <a class="ref" href="#k2ma">2.1</a> on page <a class="ref" href="#k2ma" data-show="page">1</a> twice.</p>
+<p id="g3wt" style="margin:18pt 0 6pt">The guarantors, listed after the parties, sign for the obligations of the Customer:</p>
+<p id="g4aa" class="party" style="--list:party/schedule 1">Hafen Holding SE, Hamburg; and</p>
+<p id="g5bb" class="party" style="--list:party/schedule 1">Reederei Olsen&nbsp;A/S, Aarhus.</p>
+</main>
+<section id="page-parts">
+<header id="hd1">
+<p class="header">Services agreement, <span data-field="STYLEREF h1 \n">1</span> <span data-field="STYLEREF h1">Services</span></p>
+</header>
+<footer id="ft1">
+<p class="footer">Page <span data-field="PAGE">1</span> of <span data-field="NUMPAGES">2</span></p>
+</footer>
+</section>
+<style id="aim-engine" data-of="0.6">:root{color-scheme:light}body{margin:0;background:#fff}main,#page-parts{display:block;box-sizing:border-box;margin:0 auto}:where(p,h1,aside){margin:0;font:normal 10pt/1.15 "Times New Roman",serif;color:canvastext;white-space:pre-wrap;overflow-wrap:break-word;tab-size:36pt;font-kerning:none}:where(td,aside):has(>p,>h1,>h2,>h3,>table){white-space:normal}b{font-weight:bold}:where(nav){display:block;margin:0;box-sizing:border-box}a.fn:empty{counter-increment:fn}a.fn:empty::after{content:counter(fn);font-size:65%;vertical-align:super;line-height:0}aside:not(.en){counter-increment:fnt}aside:not(.en)::before{content:counter(fnt) "\a0 "}body{counter-reset:fn fnt}aside{margin:2pt 0 6pt 18pt;padding-left:6pt;border-left:1pt solid #d0d0d0}aside:has(>p)::before{float:left;margin-right:3pt;font-size:9pt}a.ref,a.fn,nav a{color:inherit;text-decoration:none}#page-parts{border-top:1px solid #d0d0d0;color:#444;font:9pt/1.4 Arial,sans-serif}header::before,footer::before{display:block;font:bold 8pt/1.8 Arial,sans-serif;color:#777}header::before{content:"Header " attr(id)}footer::before{content:"Footer " attr(id)}@media print{#page-parts{display:none}main{padding:0;max-width:none}}@media screen{main{max-width:595.3pt;padding:72pt 72pt 72pt 90pt}#page-parts{max-width:595.3pt;padding:9pt 72pt 9pt 90pt}}@counter-style aim-a{system:symbolic;symbols:a b c d e f g h i j k l m n o p q r s t u v w x y z}main,aside,header,footer{counter-reset:n-legal-1 0 n-legal-2 0 n-legal-3 0 n-legal-4 0 n-party-1 0 n-party_schedule-1 2}p{font-family:"Times New Roman",Georgia,serif}:where(p){line-height:1.322}:where(aside:not(.en)){font-family:"Times New Roman",Georgia,serif;font-size:9pt;text-align:justify;line-height:1.15}h1{font-family:"Times New Roman",Georgia,serif}:where(h1){line-height:1.15;counter-increment:n-legal-1;counter-set:n-legal-2 0 n-legal-3 0 n-legal-4 0}:where(h1)::before{content:counter(n-legal-1,decimal) ".";display:inline-block;text-indent:0;min-width:36pt}:where(h1){padding-left:36pt;text-indent:-36pt}.clause,.title{font-family:"Times New Roman",Georgia,serif}:where(.clause){line-height:1.322;counter-increment:n-legal-2;counter-set:n-legal-3 0 n-legal-4 0}:where(.clause)::before{content:counter(n-legal-1,decimal) "." counter(n-legal-2,decimal);font-weight:normal;display:inline-block;text-indent:0;min-width:36pt}p:where(.clause),p:where(.party){padding-left:36pt;text-indent:-36pt}:where(.title){line-height:1.322}:where(.sub-clause){counter-increment:n-legal-3;counter-set:n-legal-4 0}:where(.sub-clause)::before{content:"(" counter(n-legal-3,aim-a) ")";display:inline-block;text-indent:0;min-width:36pt}p:where(.sub-clause){padding-left:72pt;text-indent:-36pt}:where(.party){counter-increment:n-party-1}:where(.party)::before{content:"(" counter(n-party-1,decimal) ")";display:inline-block;text-indent:0;min-width:36pt}:where(.toc-1){tab-size:22pt}:where(.footnote-text){line-height:1.15}p.party[style="--list:party/schedule 1"]{counter-increment:n-party_schedule-1;padding-left:36pt;text-indent:-36pt}p.party[style="--list:party/schedule 1"]::before{content:"(" counter(n-party_schedule-1,decimal) ")";display:inline-block;text-indent:0;min-width:36pt}</style>
+</body>
+</html>

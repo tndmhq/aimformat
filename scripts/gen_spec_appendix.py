@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate Appendix A of spec.md from the registry.
+"""Regenerate Appendix A of docs/spec-0.5.md from the registry.
 
 The registry (src/aimformat/registry.json) is the single source of truth for
 the vocabulary; this script rewrites the section between the BEGIN/END
@@ -20,7 +20,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "src"))
 
 from aimformat.registry import REGISTRY  # noqa: E402
 
-SPEC = pathlib.Path(__file__).parent.parent / "spec.md"
+SPEC = pathlib.Path(__file__).parent.parent / "docs" / "spec-0.5.md"
 BEGIN = "<!-- BEGIN GENERATED REGISTRY REFERENCE (scripts/gen_spec_appendix.py) -->"
 END = "<!-- END GENERATED REGISTRY REFERENCE -->"
 

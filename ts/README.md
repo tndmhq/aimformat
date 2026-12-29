@@ -1,6 +1,6 @@
 # `@aimformat/reader` — TypeScript read library for `.aim`
 
-The official TypeScript reader for the [`.aim` document format](../spec.md).
+The official TypeScript reader for the [`.aim` document format](../docs/spec-0.5.md).
 It parses a `.aim` document string into a read-only projection: ordered
 content nodes, chunks with first-class runs, containers with recursive
 members, the pending-proposal lane, theme and page settings, and the
