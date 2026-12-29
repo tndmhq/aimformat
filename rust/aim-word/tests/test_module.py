@@ -7,9 +7,11 @@
 """
 
 import base64
+import hashlib
 import json
 import os
 import re
+import string
 import subprocess
 import sys
 from pathlib import Path
@@ -54,6 +56,39 @@ def test_there_and_back(files, tmp_path):
         back.write_bytes(docx)
         assert not looks.difference(file, back), file.name
         assert without_ids(aimformat_word.import_docx(docx)[0]) == without_ids(aim), file.name
+
+
+def test_ids_come_from_the_file(files):
+    for file in files:
+        data = file.read_bytes()
+        whole, n, given = hashlib.sha256(data).hexdigest(), 0, ["main"]
+        aim, _ = aimformat_word.import_docx(data)
+        main = aim.partition("<main>")[2]
+        for block in re.findall(r'^<\w+ id="(\w+)"', main, flags=re.M):
+            while given[-1] != block:
+                n += 1
+                h = hashlib.sha256(f"{whole} {n}".encode()).digest()
+                signs = string.ascii_lowercase + string.digits
+                id = signs[h[0] % 26] + "".join(signs[b % 36] for b in h[1:4])
+                if id not in given:
+                    given.append(id)
+                    assert id == block
+
+
+def test_the_parent_of_a_style_survives():
+    styles = samples.STYLES.replace(
+        '<w:name w:val="Defined Term"/>',
+        '<w:name w:val="Defined Term"/><w:basedOn w:val="DefaultParagraphFont"/>',
+    ).replace(
+        "</w:styles>",
+        '<w:style w:type="character" w:default="1" w:styleId="DefaultParagraphFont">'
+        '<w:name w:val="Default Paragraph Font"/></w:style></w:styles>',
+    )
+    for sheet, parent in ((styles, ""), (samples.STYLES, "--based-on:none;")):
+        aim, _ = aimformat_word.import_docx(samples.docx(samples.body("paragraph"), sheet))
+        assert f".defined-term{{--on:text;{parent}font-weight" in aim
+        again, _ = aimformat_word.import_docx(aimformat_word.export_docx(aim)[0])
+        assert without_ids(again) == without_ids(aim)
 
 
 def test_a_file_without_styles(tmp_path):

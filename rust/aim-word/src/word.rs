@@ -3,7 +3,7 @@ use crate::{
     Error, Result, aim, fail,
     ledger::{Ledger, Report},
     look::{Hex, Look, Points, Underline},
-    package::{Package, seed},
+    package::{Package, sha256},
     table::{Borders, declared, shading},
     tables::{BUILT_IN, NOTE, POLICY, RESERVED},
 };
@@ -141,7 +141,7 @@ impl Styles {
                     out.normal = Some(out.list.len());
                 }
             }
-            based.push(taken("basedOn").map(str::to_owned));
+            based.push(kid(n, "basedOn"));
             out.ids.entry(id.to_owned()).or_insert(out.list.len());
             out.list.push(Style {
                 node: n.id(),
@@ -156,14 +156,12 @@ impl Styles {
                 class: String::new(),
             });
         }
-        for (i, id) in based.iter().enumerate() {
-            let parent = id.as_ref().and_then(|id| out.ids.get(id)).copied();
-            // Open in the spec (6): no `--based-on` on a character or table style means none, so
-            // Word's own default of the kind is not named.
-            out.list[i].based = parent.filter(|p| {
-                let (parent, own) = (&out.list[*p], &out.list[i]);
-                parent.kind == own.kind && (own.kind == Kind::Paragraph || !parent.default)
-            });
+        for (i, name) in based.into_iter().enumerate() {
+            let parent = name.and_then(|n| out.ids.get(Ledger::look(n, "val")?)).copied();
+            out.list[i].based = parent.filter(|p| out.list[*p].kind == out.list[i].kind);
+            if let (Some(name), Some(_)) = (name, out.list[i].based) {
+                ledger.value(name, "val"); // else it names nothing, and is listed
+            }
         }
         out.settle(named);
         Ok(out)
@@ -248,8 +246,10 @@ impl Styles {
         let mut all: BTreeSet<usize> = self.normal.into_iter().collect();
         let mut open: Vec<usize> = used.iter().copied().collect();
         while let Some(i) = open.pop() {
+            // Word's own defaults of the other kinds have no rule
             if all.insert(i) {
-                open.extend(self.list[i].based);
+                let written = |p: &usize| !self.list[*p].class.is_empty() || !self.list[*p].default;
+                open.extend(self.list[i].based.filter(written));
                 open.extend(self.element(self.list[i].element));
             }
         }
@@ -286,15 +286,15 @@ impl Styles {
         if rank == 3 {
             said.push("--on:text".into());
         }
-        let parent = s.based.map(|b| match &self.list[b] {
-            p if p.class.is_empty() => p.element,
-            p => &p.class,
-        });
-        match (rank, parent) {
-            (2, None) => said.push("--based-on:none".into()),
-            (2, Some(p)) if p != s.element => said.push(format!("--based-on:{p}")),
-            (3 | 4, Some(p)) => said.push(format!("--based-on:{p}")),
-            _ => {}
+        // Left out: the element, or for the other kinds Word's own default style.
+        let parent = match s.based.map(|b| &self.list[b]) {
+            None => "none",
+            Some(p) if p.default && p.kind != Kind::Paragraph => s.element,
+            Some(p) if p.class.is_empty() => p.element,
+            Some(p) => &p.class,
+        };
+        if rank > 1 && parent != s.element {
+            said.push(format!("--based-on:{parent}"));
         }
         if rank == 4 {
             let (round, inside) = s.borders.css(false);
@@ -774,6 +774,7 @@ impl<'s> Body<'s> {
     fn cell(&self, cell: &Cell, tall: usize, wide: i64, out: &mut String) -> Result<()> {
         let mut css = Vec::new();
         let mut blocks = Vec::new(); // the lines of a table, or a paragraph
+        let mut bare = false; // whether the last one is a paragraph with nothing at all in it
         for (n, name) in self.inside(cell.node) {
             match name {
                 "tcPr" => {
@@ -786,7 +787,10 @@ impl<'s> Body<'s> {
                     }
                     css.extend(kid(n, "tcW").and_then(|w| self.width(w, Some(wide))));
                 }
-                "p" => blocks.push(Ok(self.paragraph(n))),
+                "p" => {
+                    blocks.push(Ok(self.paragraph(n)));
+                    bare = !n.children().any(|k| k.is_element());
+                }
                 "tbl" => {
                     let mut inner = String::new();
                     self.table(n, None, &mut inner)?;
@@ -795,9 +799,9 @@ impl<'s> Body<'s> {
                 _ => {}
             }
         }
-        // Open in the spec (4): Word wants a paragraph after a table that ends a cell; an empty
-        // plain one says nothing and is left out.
-        if matches!(&blocks[..], [.., Err(_), Ok(p)] if p.plain() && p.runs.is_empty()) {
+        // Word wants a paragraph after a table that ends a cell. One without a style, a look, a
+        // mark or a place in it says nothing and is left out; an export puts it back.
+        if bare && matches!(&blocks[..], [.., Err(_), Ok(_)]) {
             blocks.pop();
         }
         out.push_str("<td");
@@ -850,22 +854,33 @@ fn twips(text: &str) -> Option<i64> {
 
 // ------------------------------------------------------------------ the file
 
-/// Ids of four characters. Open in the spec (5): they are drawn from the content, so that one file
-/// always gets the same ones.
-struct Ids(u32, HashSet<[u8; 4]>);
+/// Ids for the blocks of an imported file. The n-th comes from the SHA-256 of the file's own
+/// SHA-256 and n, so that one file gets the same ones everywhere. One that is taken is passed over.
+struct Ids {
+    file: String,
+    n: usize,
+    given: HashSet<String>,
+}
 
 impl Ids {
+    fn of(file: &[u8]) -> Self {
+        let mut hex = String::new();
+        for byte in sha256(file) {
+            let _ = write!(hex, "{byte:02x}");
+        }
+        Self { file: hex, n: 0, given: HashSet::from(["main".to_owned()]) }
+    }
+
     fn next(&mut self) -> String {
+        const SIGNS: &[u8; 36] = b"abcdefghijklmnopqrstuvwxyz0123456789";
         loop {
-            let id: [u8; 4] = std::array::from_fn(|i| {
-                self.0 ^= self.0 << 13;
-                self.0 ^= self.0 >> 17;
-                self.0 ^= self.0 << 5;
-                let of = if i == 0 { 26 } else { 36 };
-                b"abcdefghijklmnopqrstuvwxyz0123456789"[(self.0 >> 8) as usize % of]
-            });
-            if &id != b"main" && self.1.insert(id) {
-                return id.iter().map(|b| char::from(*b)).collect();
+            self.n += 1;
+            let hash = sha256(format!("{} {}", self.file, self.n).as_bytes());
+            let sign =
+                |i: usize| char::from(SIGNS[usize::from(hash[i]) % if i == 0 { 26 } else { 36 }]);
+            let id: String = (0..4).map(sign).collect();
+            if self.given.insert(id.clone()) {
+                return id;
             }
         }
     }
@@ -922,7 +937,7 @@ pub fn import(data: &[u8]) -> Result<(String, Report)> {
     }
     ledger.take(root);
     let converter = Body { styles: &styles, ledger: &ledger, used: RefCell::default() };
-    let mut ids = Ids(seed(body.as_bytes()) | 1, HashSet::new());
+    let mut ids = Ids::of(data);
     let mut blocks = String::new();
     for (n, name) in kid(root, "body").map(|b| converter.inside(b)).unwrap_or_default() {
         match name {
@@ -933,7 +948,7 @@ pub fn import(data: &[u8]) -> Result<(String, Report)> {
         blocks.push('\n');
     }
     let (rules, used) = styles.rules(&converter.used.borrow());
-    let unused = |(i, s): (usize, &Style)| (!used.contains(&i) && !s.default).then_some(s.node);
+    let unused = |(i, s): (usize, &Style)| (!used.contains(&i)).then_some(s.node);
     for id in styles.list.iter().enumerate().filter_map(unused) {
         sheet.get_node(id).inspect(|n| sheet_ledger.forget(*n));
     }

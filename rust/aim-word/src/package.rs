@@ -145,7 +145,75 @@ fn crc32(bytes: &[u8]) -> u32 {
     !bytes.iter().fold(!0, |c, b| c >> 8 ^ CRC[(c as u8 ^ b) as usize])
 }
 
-/// A 32-bit number that stands for some bytes, for ids that are the same on every machine.
-pub fn seed(bytes: &[u8]) -> u32 {
-    crc32(bytes)
+/// The first digits of the fractions of the square or cube roots of the first primes, which is
+/// where SHA-256 takes its constants from.
+const fn roots<const N: usize>(cube: bool) -> [u32; N] {
+    let (mut out, mut found, mut n) = ([0; N], 0, 2u128);
+    while found < N {
+        let (mut prime, mut d) = (true, 2);
+        while d * d <= n {
+            prime = prime && !n.is_multiple_of(d);
+            d += 1;
+        }
+        if prime {
+            // the root of n in units of 2^-32, bit by bit
+            let (mut root, mut bit) = (0u128, 1u128 << 37);
+            while bit > 0 {
+                let next = root + bit;
+                let fits =
+                    if cube { next * next * next <= n << 96 } else { next * next <= n << 64 };
+                if fits {
+                    root = next;
+                }
+                bit >>= 1;
+            }
+            out[found] = root as u32;
+            found += 1;
+        }
+        n += 1;
+    }
+    out
+}
+
+const START: [u32; 8] = roots(false);
+const ROUNDS: [u32; 64] = roots(true);
+
+/// SHA-256 (FIPS 180-4).
+pub fn sha256(bytes: &[u8]) -> [u8; 32] {
+    let mut state = START;
+    let (blocks, rest) = bytes.as_chunks::<64>();
+    let mut last = rest.to_vec();
+    last.push(0x80);
+    last.resize(if last.len() > 56 { 120 } else { 56 }, 0);
+    last.extend((bytes.len() as u64 * 8).to_be_bytes());
+    for block in blocks.iter().chain(last.as_chunks().0) {
+        let mut w = [0u32; 64];
+        for (word, raw) in w.iter_mut().zip(block.as_chunks::<4>().0) {
+            *word = u32::from_be_bytes(*raw);
+        }
+        for i in 16..64 {
+            let (a, b) = (w[i - 15], w[i - 2]);
+            let a = a.rotate_right(7) ^ a.rotate_right(18) ^ a >> 3;
+            let b = b.rotate_right(17) ^ b.rotate_right(19) ^ b >> 10;
+            w[i] = w[i - 16].wrapping_add(a).wrapping_add(w[i - 7]).wrapping_add(b);
+        }
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = state;
+        for (w, k) in w.iter().zip(ROUNDS) {
+            let s = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let one = h.wrapping_add(s).wrapping_add(e & f ^ !e & g);
+            let one = one.wrapping_add(k).wrapping_add(*w);
+            let s = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let two = s.wrapping_add(a & b ^ a & c ^ b & c);
+            (h, g, f, e) = (g, f, e, d.wrapping_add(one));
+            (d, c, b, a) = (c, b, a, one.wrapping_add(two));
+        }
+        for (s, n) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
+            *s = s.wrapping_add(n);
+        }
+    }
+    let mut out = [0; 32];
+    for (to, word) in out.as_chunks_mut().0.iter_mut().zip(state) {
+        *to = word.to_be_bytes();
+    }
+    out
 }

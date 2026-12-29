@@ -470,7 +470,8 @@ impl Sheet {
             let name = class.name.clone().unwrap_or_else(|| name_for(id));
             let own = element(class.outline);
             let parent = match (class.based.as_deref(), class.kind) {
-                (Some("none"), _) | (None, Kind::Character) => None,
+                (Some("none"), _) => None,
+                (None, Kind::Character) => Some("DefaultParagraphFont"),
                 (named, _) => Some(named.unwrap_or(&own)),
             };
             let (kind, base, look) = if class.kind == Kind::Character {
@@ -507,7 +508,8 @@ impl Sheet {
         }
         for (id, (name, parent, borders)) in &self.tables {
             let name = name.clone().unwrap_or_else(|| name_for(id));
-            style(&mut out, "table", id, &name, Some(parent.as_deref().unwrap_or("TableNormal")));
+            let parent = parent.as_deref().unwrap_or("TableNormal");
+            style(&mut out, "table", id, &name, Some(parent).filter(|p| *p != "none"));
             out.push_str("<w:tblPr>");
             borders.word("tblBorders", false, &mut out);
             out.push_str("</w:tblPr></w:style>");
