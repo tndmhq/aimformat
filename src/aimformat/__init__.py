@@ -58,6 +58,7 @@ from .pagesetup import PageSetup, default_page_setup, page_css
 from .reconcile import ReconcileReport
 from .registry import REGISTRY
 from .toc import Section
+from .v06.text import text_stories
 
 __version__ = "0.6.0"
 SPEC_VERSION = REGISTRY.spec_version
@@ -120,4 +121,5 @@ __all__ = [
     "InvalidOperation",
     "HistoryError",
     "REGISTRY",
+    "text_stories",
 ]
