@@ -33,11 +33,16 @@ section 20 of the spec lists what becomes of each construct. Decks stay in the
 - **What a person sees is what an agent reads.** The rules for browsers are made
   by one fixed procedure, and a checker compares all of them. The hash covers
   the title, the properties and every byte of the pictures.
+- **The history explains the pending changes too.** The first event of a
+  decision holds the change; a checker follows the lane backwards, compares the
+  states of a base, and asks whether a change can have led to its event.
 - **Security.** Closed lists for every element and attribute, wherever it
   stands; the content policy stops forms too; the CSS of an HTML block is read
-  token by token.
+  token by token. Every number has a largest value, which is checked before
+  anything is computed with it. Text gets into the rules for browsers only as an
+  escaped string, and the finished rules are read back against a list (A.19).
 - **Closed tables** in `src/aimformat/registry-0.6.json`, from which Appendix A
-  is made. **Ten example documents** and 193 wrong twins, 42 of them hostile
+  is made. **Ten example documents** and 249 wrong twins, 58 of them hostile
   files, in `tests/fixtures/v06/`. `scripts/v06.py` checks all of them.
 
 ### Toolkit, still in the previous form

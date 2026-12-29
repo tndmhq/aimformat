@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>How an order runs</title>
-<meta name="aim-note" content="AIM document 0.6 (aimformat.com). The text is in main, one block per line; its looks are the styles above it. Styles: p, h1-h6, title, list-bullet, list-number, caption, quote, table-grid. Keep every id; give a new block a new one. Never type numbers of lists, headings or notes: they are computed. Suggest changes in aim-changes. Leave aim-engine and the scripts alone. Tools: aimformat.com.">
+<meta name="aim-note" content="AIM document 0.6, aimformat.com. The text is in main, one block per line; its looks are the styles above. Keep ids; give new blocks one. Never type list or note numbers. Suggest changes in aim-changes. Leave aim-engine and scripts alone.">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
 <style id="styles">
 main{--layout:14}

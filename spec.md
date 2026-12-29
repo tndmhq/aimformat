@@ -169,12 +169,10 @@ tells them what it is, in this text and no other (`S030`):
 
 <!-- BEGIN note (scripts/v06.py tables) -->
 ```text
-AIM document 0.6 (aimformat.com). The text is in main, one block per line; its
-looks are the styles above it. Styles: p, h1-h6, title, list-bullet, list-
-number, caption, quote, table-grid. Keep every id; give a new block a new one.
-Never type numbers of lists, headings or notes: they are computed. Suggest
-changes in aim-changes. Leave aim-engine and the scripts alone. Tools:
-aimformat.com.
+AIM document 0.6, aimformat.com. The text is in main, one block per line; its
+looks are the styles above. Keep ids; give new blocks one. Never type list or
+note numbers. Suggest changes in aim-changes. Leave aim-engine and scripts
+alone.
 ```
 <!-- END note -->
 
@@ -197,6 +195,8 @@ one only when something points at it.
 | a picture | `img-` and the first hexadecimal digits of the SHA-256 of its bytes, for a drawing of its markup: six, more when two pictures share them | `img-0629de` |
 | an option list | a word | `terms` |
 
+Numbers in ids have at most nine digits and no zero in front (`P002`, `S015`).
+
 An id names one thing in the whole file (`S018`). An edit keeps it. A new
 block gets a new one. An id that was deleted is never given again (`S048`),
 except when an undo brings its block back.
@@ -209,11 +209,16 @@ address = id [ " r" number ] [ " c" number ] [ " b" number ] ;
 ```
 
 `t5cz r3` is the third row of the table `t5cz`, `t5cz c2` its second column,
-`t5cz r3 c2` a cell, `n8fe b2` the second block of the note `n8fe`,
-`t5cz r3 c2 b1` the first block of a cell. Rows count from 1 with the header
-rows. Columns are columns of the grid, so a merged cell counts as many as it
-covers, and has the address of its first one (`R006` when there is no such
-thing). `b` for the blocks inside is new **[designed here]**.
+`t5cz r3 c2` a cell, `n8fe b2` the second block of the note `n8fe`, `t5cz r3 c2
+b1` the first block of a cell. Rows count from 1 with the header rows, with at
+most five digits and no zero in front. Columns are columns of the grid, so a
+merged cell counts as many as it covers, and has the address of its first one
+(`R006` when there is no such thing). `b` for the blocks inside is new
+**[designed here]**.
+
+Rows, cells and columns that a pending change adds are counted in that change:
+`c-10 r1 c2` is the second cell in the first row of what `c-10` adds. An added
+paragraph has an id of its own **[designed here]**.
 
 **An address that counts says what it found.** Numbers shift when a row is
 added by hand. So where no other quote stands, an address with `r`, `c` or `b`
@@ -739,8 +744,10 @@ a later step.
   It stands on the lines of its rows. There is no `tbody` and no `th`: a
   browser adds the first by itself, and what looks like a header is said by
   `data-look`.
-- `colspan` and `rowspan` merge cells. Every row fills the grid (`S047`).
-  Columns that a row leaves out at its ends are `--before:1` and `--after:1`.
+- `colspan` and `rowspan` merge cells. Every row fills the grid, and a merged
+  cell ends where the rows of `thead` or of the table end (`S047`). Columns that
+  a row leaves out at its ends are `--before:1` and `--after:1`. As in Word, a
+  table has at most 63 columns (`X010`).
 - On a row: `--height:min 14pt` or `--height:exact 14pt`, and
   `break-inside:avoid`.
 - On the table: `width`, `table-layout:fixed`, `margin-left` for its indent,
@@ -967,9 +974,14 @@ seconds only when they are not zero (`P013`). It is left out only when a Word
 file has no time for the change or comment **[designed here]**.
 
 A comment has a place, or `of` for a whole thing, or `re` when it answers
-another one. All answers name the first comment. `done` on the first one
-settles the thread. The text is bare or a flow. A comment on words that exist
-only in a pending change has `in="c-3"`.
+another one. All answers name the first comment and have neither a place nor
+`done` (`R008`). `done` on the first one settles the thread. The text is bare or
+a flow.
+
+A comment on words that exist only in a pending change has `in="c-3"` and quotes
+words that this change brings. It stays inside the change, without `to` or `pos`.
+Words that the document has too are quoted from the document (`R008`)
+**[designed here]**.
 
 ### 10.3 Bookmarks and other ranges
 
@@ -1090,10 +1102,18 @@ together. Tools show them together. Each is still one decision.
 
 `base="c-1"` says that this change works on the result of that one: a deletion
 in someone's insertion, an edit of a proposed paragraph. Its quote is found in
-the text that the base leads to. `after` may name a block of a pending change
-in the same way. Two changes of words MUST NOT touch the same words or insert
-at the same point, unless one is the base of the other (`P021`). There is no circle
-(`P015`) and the base is pending (`P022`).
+the text that the base leads to. The base is pending and does something at the
+place that the change names, so a base cannot be put on any change (`P022`).
+What exists only in a pending change is reached with that change as `base`: the
+words of an added paragraph or row, the second part of a split, and an added
+block in `after`. A base may have a base. There is no circle (`P015`), and at
+most 100 changes build on each other (`X010`) **[designed here]**.
+
+Two changes of words MUST NOT touch the same characters or insert at the same
+point, and two changes of format MUST NOT be about the same words, unless one is
+the base of the other (`P021`). This holds however the characters are reached:
+two changes on the same base are compared, and so is one on a base with one on
+the document.
 
 | Decision | Effect on the other |
 |---|---|
@@ -1102,11 +1122,13 @@ at the same point, unless one is the base of the other (`P021`). There is no cir
 | the dependent one is accepted first | the new words of the base are rewritten; its author stays. The event holds the base before and after ([12.1](#121-storage-and-events)) |
 | the dependent one is rejected | none |
 
-One thing has at most one pending deletion, one format change (`P009`) and one
-move (`P018`). A tool refuses to delete the target of a reference, a locked
-control, or words under someone else's pending change, unless the edit names
-them. Comments are no reason to refuse or to ask: they stay
-([10.1](#101-places)).
+One thing has at most one pending deletion, join and format change (`P009`) and
+one move (`P018`), also when it is one of several from `of` to `to`, and `from`
+names a deletion of words once. A change that changes nothing is an error: a
+move to where the block stands, a look that it has (`P020`). A tool refuses to
+delete the target of a reference, a locked control, or words under someone
+else's pending change, unless the edit names them. Comments are no reason to
+refuse or to ask: they stay ([10.1](#101-places)).
 
 ## 12. History
 
@@ -1133,7 +1155,8 @@ between the tags of the styles), `aim:html` (the open tag of `html`) and
 suggestion by a new author, or a picture that a block names, needs no event of
 its own.
 
-**Actions** can be undone from what they say: `modify` with `before` and
+**Actions** can be undone from what they say, and an event has the fields that
+its action uses and no others (`H003`): `modify` with `before` and
 `after`; `add` with `after` and `anchor`; `delete` with `before` and `anchor`;
 `move` with `from` and `to`. An anchor is
 `{"in":"main","after":"k2ma"}`: the part, and the target before it or `null`.
@@ -1144,12 +1167,15 @@ table. Without `before` it inserts lines, without `after` it removes them
 
 **Decisions.** A change is accepted or rejected. A settled change is one
 `resolution` for each target it touched. The first one holds the whole
-`aim-change` as `proposed`, so that nothing is lost when it leaves the lane;
-`tweaked` says that what went into the document is not what it proposed. A
-rejected change has no action. An author who puts a better suggestion in the
-place of an earlier one rejects that one, and says so in `why`. A pending
-change is not in the history until it is settled. Comments that move because
-of an edit are events with `"origin":"follow"` in its batch.
+`aim-change` as `proposed`, so that nothing is lost when it leaves the lane; the
+later ones of the same change and `batch` leave it out (`H003`). `tweaked` is
+there when what went in is not what was proposed, and only then. A rejected
+change has no action, no `base` and no `tweaked`. When a decision is undone, the
+change stands in `aim-changes` again as `proposed` has it, and a base that it
+went into reads as in `before` **[designed here]**. An author who puts a better
+suggestion in the place of an earlier one rejects that one, and says so in
+`why`. A pending change is not in the history until it is settled. Comments that
+move because of an edit are events with `"origin":"follow"` in its batch.
 
 A change that is accepted while its base is still pending does not touch the
 document but the base. Its event has no action, and `base` with the element of
@@ -1184,6 +1210,26 @@ neither the original file nor a converter. A `checkpoint` is a named state;
 its `changes_hash` covers the pending changes of that moment. While a
 checkpoint is the last event, the changes that are not newer than it must still
 have that hash (`H011`).
+
+**The pending changes** are followed backwards in the same way, from those in
+`aim-changes`, so that no field of a decision is there unread (`H006`)
+**[designed here]**:
+
+- `proposed` is the change that `change` names, and what it is about was there
+  at that time.
+- An accepted change can have led to its event: the kind fits the action, the
+  target is its place, the words, the look or the new blocks are the proposed
+  ones unless `tweaked` says otherwise, and new or moved blocks stand behind
+  `after`.
+- `base.after` is how the base reads later, in `aim-changes` or in its own
+  decision. `base.before` with the accepted change makes `base.after`, and is how
+  the base reads before.
+- A base was pending, or settled in the same batch. An accepted change is not
+  pending any more unless a later event undid it.
+
+Places follow the text ([10.1](#101-places)). So when the document changed
+between two states of a change, its author, time, reason, kind and new words are
+compared, and its place is not.
 
 **Edits made without a tool** are found in this way. `aim reconcile` compares
 the document with the last state the history leads to, and adds the difference
@@ -1284,9 +1330,20 @@ tables in a document without one. Classes and the words of `data-look` are
 matched one by one, so that an edit by hand still looks right in most cases
 before a tool has seen it. The rules MUST NOT change what a declaration in
 `styles` or on an element says: they use `:where(…)`, or the weight of one
-element name, unless the order of [4.4](#44-which-value-wins) needs more. They
-hold neither `url(` nor `@import` (`X006`), nor the text `</`. They give a
-browser:
+element name, unless the order of [4.4](#44-which-value-wins) needs more.
+
+**No text of a document becomes a rule.** The name of a font, the text of a list
+and the name of a person get into the rules in one way only: as a string in which
+`"`, `\`, `<`, line ends, control characters and invisible ones are escaped. The
+names of classes, lists and tables are names as in [A.5](#a5-values), or do not
+get there. This is the first fence. The second does not depend on it: the
+finished rules are read back as a browser reads them, and each selector, each
+property, each function and each word has to be in the list of
+[A.19](#a19-selectors-in-the-rules-for-browsers) (`X006`). That list has neither
+`url(` nor `@import` nor the text `</`. A tool that writes the rules MUST do both
+**[designed here]**.
+
+The rules give a browser:
 
 | What | How |
 |---|---|
@@ -1315,6 +1372,12 @@ A file from anyone opens with a double click, so these are errors.
   list for its place, with attributes from the list and values of their form. A
   checker walks over all of them; what it does not know is an error, never
   skipped.
+- **Numbers have a largest value.** The patterns of
+  [A.3](#a3-attributes), [A.5](#a5-values) and [A.6](#a6-properties) say how many
+  digits a number has, and [section 3](#3-ids-and-addresses) does for ids and
+  addresses. A tool checks a value against its pattern first and computes nothing
+  with one that does not fit, so that `rowspan="1000000000"` costs a message and
+  no memory **[designed here]**.
 - **The content policy** of the head is exactly this:
 
   ```text
@@ -1672,9 +1735,9 @@ In the body:
 | `data-to` | an `aim-range` id | the bookmark meant, when it is no single element |
 | `value` | text | value stored for an option when it is not its text |
 | `role` | `img` | fixed on a picture |
-| `width` | points on `svg`, pixels elsewhere | size |
-| `height` | points on `svg`, pixels elsewhere | size |
-| `viewBox` | four numbers | size of the picture in pixels; on an `svg` in the text the part that is shown |
+| `width` | `<size>` on `svg`, pixels elsewhere | size |
+| `height` | `<size>` on `svg`, pixels elsewhere | size |
+| `viewBox` | four numbers of up to nine digits before the point | size of the picture in pixels; on an `svg` in the text the part that is shown |
 | `display` | `block` | an equation on its own line |
 | `preserveAspectRatio` | `none` | stretched out of proportion |
 | `name` | text | name of a person as Word has it, of a bookmark, or of a property in the head |
@@ -1688,15 +1751,15 @@ In the body:
 | `from` | a change id | these inserted words were moved from the words that change deletes |
 | `after` | an address | what the new or moved thing follows; left out: first place |
 | `on` | text | quoted words; with an address that counts and no other quote, the first words of what it names |
-| `n` | number from 1 | which occurrence of the quoted words is meant; only when there are several |
-| `pos` | number of characters, from 0 | a point where there are no words to quote |
+| `n` | number from 1, of up to nine digits | which occurrence of the quoted words is meant; only when there are several |
+| `pos` | number of characters from 0, of up to nine digits | a point where there are no words to quote |
 | `to` | an address | last block of a range |
 | `end` | text | quoted words with which a range ends; with an address in `to` that counts, the first words of what it names |
-| `end-n` | number from 1 | which occurrence of `end` |
-| `end-pos` | number of characters, from 0 | point of the end where there are no words to quote |
+| `end-n` | number from 1, of up to nine digits | which occurrence of `end` |
+| `end-pos` | number of characters from 0, of up to nine digits | point of the end where there are no words to quote |
 | `was` | text | the words a range once covered |
 | `by` | a person id | author |
-| `at` | `YYYY-MM-DDThh:mmZ`, seconds when not zero | time in UTC; left out when a Word file has none |
+| `at` | `YYYY-MM-DDThh:mmZ`, seconds when not zero; a day that exists | time in UTC; left out when a Word file has none |
 | `why` | text | reason, one sentence that stands alone |
 | `re` | a comment id | answer to that comment |
 | `done` | no value | resolved |
@@ -1710,9 +1773,37 @@ Attributes of form controls:
 | `data-title` | text | its title |
 | `data-tag` | text | its tag for programs |
 | `data-empty` | no value | nothing is filled in; the text is a prompt |
-| `data-date` | `YYYY-MM-DD` | date behind the text |
+| `data-date` | `YYYY-MM-DD`; a day that exists | date behind the text |
 | `data-format` | Word date picture | how the date is shown |
 | `data-check` | two characters with a space | marks for on and off, when not ☒ and ☐ |
+
+**Patterns.** The whole value fits. On `svg` in the text `width` and `height` are a `<size>` of A.5, on the `svg` of the pictures `0`. Dates and times are days that exist.
+
+```text
+lang: [A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*
+dir: rtl|ltr
+spellcheck: false
+colspan: [2-9]|[1-5]\d|6[0-3]
+rowspan: [2-9]|[1-9]\d{1,3}|[1-5]\d{4}|6[0-4]\d{3}|65[0-4]\d\d|655[0-2]\d|6553[0-4]
+data-lock: field|content|control|both
+data-sym: [^\"]+ [0-9a-f]{4}
+data-keep: k[1-9]\d{0,8}
+role: img
+width: [1-9]\d{0,8}
+height: [1-9]\d{0,8}
+viewBox: (?:(?:0|-?(?:[1-9]\d{0,8}(?:\.\d{0,2}[1-9])?|\.\d{0,2}[1-9])) ){2}(?:[1-9]\d{0,8}(?:\.\d{0,2}[1-9])?|\.\d{0,2}[1-9]) (?:[1-9]\d{0,8}(?:\.\d{0,2}[1-9])?|\.\d{0,2}[1-9])
+display: block
+preserveAspectRatio: none
+name: [^\n]+
+group: [a-z][a-z0-9-]*
+n: [1-9]\d{0,8}
+pos: 0|[1-9]\d{0,8}
+end-n: [1-9]\d{0,8}
+end-pos: 0|[1-9]\d{0,8}
+at: \d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d(?::(?!00)[0-5]\d)?Z
+data-date: \d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])
+data-check: \S \S
+```
 
 ### A.4 Order of attributes
 
@@ -1734,14 +1825,14 @@ The patterns are regular expressions that fit the whole value. `[^\W\d_A-Z]` is 
 
 | Name | Pattern | Meaning |
 | --- | --- | --- |
-| length | `(?:0\|(?:[1-9]\d*(?:\.(?:[1-9]\|\d5))?\|\.(?:[1-9]\|\d5))pt)` | points, in steps of .05 (Word's twentieth); no zero before the dot or at the end; `0` without unit |
-| signed | `(?:0\|-?(?:[1-9]\d*(?:\.(?:[1-9]\|\d5))?\|\.(?:[1-9]\|\d5))pt)` | a length that may be negative |
-| size | `(?:[1-9]\d*(?:\.\d?[1-9])?\|\.\d?[1-9])pt` | points, in steps of .01 (pictures and boxes) |
-| half | `[1-9]\d*(?:\.5)?pt` | font size in half points |
+| length | `(?:0\|(?:[1-9]\d{0,4}(?:\.(?:[1-9]\|\d5))?\|\.(?:[1-9]\|\d5))pt)` | points below 100,000, in steps of .05 (Word's twentieth); no zero before the dot or at the end; `0` without unit |
+| signed | `(?:0\|-?(?:[1-9]\d{0,4}(?:\.(?:[1-9]\|\d5))?\|\.(?:[1-9]\|\d5))pt)` | a length that may be negative |
+| size | `(?:[1-9]\d{0,4}(?:\.\d?[1-9])?\|\.\d?[1-9])pt` | points below 100,000, in steps of .01 (pictures and boxes) |
+| half | `[1-9]\d{0,3}(?:\.5)?pt` | font size in half points, below 10,000 |
 | number | `(?:[1-9]\d?(?:\.\d{0,3}[1-9])?\|\.\d{0,3}[1-9])` | plain number |
-| integer | `\d+` | whole number |
+| integer | `(?:0\|[1-9]\d{0,4})` | whole number from 0 to 99,999 |
 | colour | `#[0-9a-f]{6}` | `#` and six lower-case hexadecimal digits |
-| line | `(?:none\|(?:[1-9]\d*(?:\.(?:125\|25\|375\|5\|625\|75\|875))?\|\.(?:125\|25\|375\|5\|625\|75\|875))pt (?:solid\|dotted\|dashed\|double)(?: #[0-9a-f]{6})?)` | `none`, or width in eighths of a point, `solid`, `dotted`, `dashed` or `double`, and a colour; without a colour it is automatic |
+| line | `(?:none\|(?:[1-9]\d?(?:\.(?:125\|25\|375\|5\|625\|75\|875))?\|\.(?:125\|25\|375\|5\|625\|75\|875))pt (?:solid\|dotted\|dashed\|double)(?: #[0-9a-f]{6})?)` | `none`, or width in eighths of a point below 100, `solid`, `dotted`, `dashed` or `double`, and a colour; without a colour it is automatic |
 | family | `(?:"(?:[^"\\<\x00-\x1f]\|\\["\\]\|\\3c )*"\|[A-Za-z][A-Za-z0-9-]*)` | one font name, in double quotes unless it is one word of ASCII letters, digits and hyphens |
 | string | `"(?:[^"\\<\x00-\x1f]\|\\["\\]\|\\3c )*"` | text in double quotes; inside, `\"`, `\\` and, for `<`, `\3c ` with its space, so that no text can close the style element |
 | style | `[^\W\d_A-Z][^\W_A-Z]*(?:-[^\W_A-Z]+)*` | `p`, `h1` to `h6` or the class of a style |
@@ -1992,7 +2083,7 @@ break-inside: avoid|auto
 hyphens: auto|manual
 --line-number: off|on
 --run-in: 1
-width: <size>|\d{1,3}(?:\.\d)?%|auto
+width: <size>|(?:[1-9]\d{0,2}(?:\.[1-9])?|\.[1-9])%|auto
 table-layout: fixed|auto
 padding: <length>(?: <length>){0,3}
 padding-top: <length>
@@ -2008,22 +2099,22 @@ writing-mode: vertical-rl|sideways-lr|horizontal-tb
 height: <size>|auto
 --at: (?:column|page|margin|character|left-margin|right-margin|inside-margin|outside-margin) (?:<signed>|left|center|right|inside|outside), (?:paragraph|line|page|margin|top-margin|bottom-margin|inside-margin|outside-margin) (?:<signed>|top|center|bottom|inside|outside)
 --wrap: (?:square|tight|through|top-bottom)(?: <length>){0,4}(?: (?:left|right|largest))?|behind|front
-z-index: [1-9]\d*
+z-index: [1-9]\d{0,9}
 --turn: 0|(?:[1-9]\d?|[12]\d\d|3[0-5]\d)(?:\.\d?[1-9])?|\.\d?[1-9]
 --flip: h|v|both
---header: (?:hd|ft)\d+|none|inherit
---header-first: (?:hd|ft)\d+|none|inherit
---header-even: (?:hd|ft)\d+|none|inherit
---footer: (?:hd|ft)\d+|none|inherit
---footer-first: (?:hd|ft)\d+|none|inherit
---footer-even: (?:hd|ft)\d+|none|inherit
+--header: (?:hd|ft)[1-9]\d{0,8}|none|inherit
+--header-first: (?:hd|ft)[1-9]\d{0,8}|none|inherit
+--header-even: (?:hd|ft)[1-9]\d{0,8}|none|inherit
+--footer: (?:hd|ft)[1-9]\d{0,8}|none|inherit
+--footer-first: (?:hd|ft)[1-9]\d{0,8}|none|inherit
+--footer-even: (?:hd|ft)[1-9]\d{0,8}|none|inherit
 --first-page: on|off
 --header-at: <length>
 --footer-at: <length>
 --columns: [1-9]\d?(?: <length>)?(?: line)?|<length>(?: <length> <length>)+(?: line)?
 --page-number: decimal|lower-roman|upper-roman|lower-alpha|upper-alpha|number-in-dash
 --page-start: <integer>
---line-numbers: [1-9]\d*(?: from \d+)?(?: gap <length>)?(?: (?:page|section|continuous))?
+--line-numbers: [1-9]\d{0,2}(?: from <integer>)?(?: gap <length>)?(?: (?:page|section|continuous))?
 --border-at: (?:page|text)(?: <length>){1,4}
 --grid: (?:lines|chars|snap-chars) <length>(?: <signed>)?
 --break: continuous|even-page|odd-page|column
@@ -2180,15 +2271,28 @@ Written as links instead:
 
 ### A.13 Kinds of change and range
 
-| `kind` of a change | In Word | Attributes | Content |
-| --- | --- | --- | --- |
-| (words) | w:ins, w:del in a paragraph | in; from; pos | quoted words with `<del>` and `<ins>`; the notes of inserted marks |
-| `add` | w:ins on a paragraph mark, w:trPr/w:ins, w:cellIns | after; or in; on | the new blocks; rows, cells and columns inside a `<table>` |
-| `delete` | w:del on a paragraph mark, w:trPr/w:del, w:cellDel | of; to; on, end | nothing |
-| `move` | w:moveFrom, w:moveTo | of, after; to | nothing |
-| `join` | w:del on a paragraph mark alone; w:cellMerge | of; for cells to, on, end | nothing |
-| `split` | w:ins on a paragraph mark alone | in, on; pos | one empty block with the id, class and style of the second part; before it another without id when the first part changes too |
-| `format` | w:rPrChange, w:pPrChange, w:tblPrChange, w:trPrChange, w:tcPrChange, w:sectPrChange, w:numberingChange | of with as, class, style, dir, data-look; on; or in | nothing; with `in` the quoted words with their new marks |
+What an entry names decides what else it may have; the first row whose **Needs** are there holds (`P020`, `R008`). Every `aim-change` may have `id`, `kind`, `base`, `group`, `by`, `at`, `why`.
+
+| `kind` of a change | In Word | Needs | May have | Content |
+| --- | --- | --- | --- | --- |
+| (words) | w:ins, w:del in a paragraph | `in` | `n`, `pos`, `on`, `from` | quoted words with `<del>` and `<ins>`; the notes of inserted marks |
+| `add` | w:ins on a paragraph mark, w:trPr/w:ins, w:cellIns |  | `in`, `after`, `on` | the new blocks; rows, cells and columns inside a `<table>` |
+| `delete` | w:del on a paragraph mark, w:trPr/w:del, w:cellDel | `of` | `on`, `to`, `end` | nothing |
+| `move` | w:moveFrom, w:moveTo | `of` | `to`, `in`, `after` | nothing |
+| `join` | w:del on a paragraph mark alone; w:cellMerge | `of` | `on`, `to`, `end` | nothing |
+| `split` | w:ins on a paragraph mark alone | `in` | `on`, `n`, `pos` | one empty block with the id, class and style of the second part; before it another without id when the first part changes too |
+| `format` | w:rPrChange, w:pPrChange, w:tblPrChange, w:trPrChange, w:tcPrChange, w:sectPrChange, w:numberingChange | `of` | `on`, `as`, `class`, `style`, `dir`, `data-look` | nothing; with `in` the quoted words with their new marks |
+| `format` | w:rPrChange, w:pPrChange, w:tblPrChange, w:trPrChange, w:tcPrChange, w:sectPrChange, w:numberingChange | `in` | `n` | nothing; with `in` the quoted words with their new marks |
+
+Every `aim-comment` has `id`, `by`, `at`, every `aim-range` `id`, `kind` and what its kind needs:
+
+| Element | Needs | May have |
+| --- | --- | --- |
+| `aim-comment` | `re` |  |
+| `aim-comment` | `of` | `on`, `to`, `end`, `done` |
+| `aim-comment` | `in` | `on`, `n`, `pos`, `to`, `end`, `end-n`, `end-pos`, `was`, `done` |
+| `aim-range` | `of` | `on`, `to`, `end` |
+| `aim-range` | `in` | `on`, `n`, `pos`, `to`, `end`, `end-n`, `end-pos`, `was` |
 
 | `kind` of a range | In Word | Needs |
 | --- | --- | --- |
@@ -2292,6 +2396,8 @@ Functions in it: `url`, `var`, `calc`, `min`, `max`, `clamp`, `rgb`, `rgba`, `hs
 | number of kept parts | 20,000 |
 | elements inside each other | 128 |
 | tables inside each other | 20 |
+| columns of a table | 63, as in Word |
+| changes that build on each other | 100 |
 | HTML block | 1 MiB |
 | history line | 16 MiB |
 
@@ -2321,10 +2427,10 @@ Codes marked `new` came with 0.6; `changed` ones mean something else than in 0.5
 | C002 | error | self-closing tag on an HTML element |  |
 | H001 | warning | no history |  |
 | H002 | error | history line that cannot be read |  |
-| H003 | error | event that violates its field table |  |
+| H003 | error | event that violates its field table, has fields its action does not use, or settles a change without saying which (`proposed`) |  |
 | H004 | warning | history starts above 1 (pruned) |  |
 | H005 | error | history line that is not canonical JSON |  |
-| H006 | error | the history does not lead to this document |  |
+| H006 | error | the history does not lead to this document, or says something else about a pending change than a later event |  |
 | H007 | warning | `baseline` after other events: what stands before it can be read, not replayed | changed |
 | H008 | error | baseline whose state does not have its hash |  |
 | H009 | warning | history starts at 1 but does not explain where the document came from |  |
@@ -2344,15 +2450,15 @@ Codes marked `new` came with 0.6; `changed` ones mean something else than in 0.5
 | P002 | error | id of a change, comment or range that does not fit its pattern |  |
 | P003 | error | unknown kind of change or range |  |
 | P008 | error | change of something that does not exist |  |
-| P009 | error | second pending deletion or format change of one thing |  |
+| P009 | error | second pending deletion or format change of one thing, or of something in a range |  |
 | P011 | error | `after` names nothing that is there |  |
 | P013 | error | `at` is not a time in UTC |  |
 | P014 | error | empty list part |  |
 | P015 | error | changes that depend on each other in a circle |  |
-| P018 | error | second pending move of one thing |  |
+| P018 | error | second pending move of one thing, or of the same words |  |
 | P020 | error | change that states nothing, leaves out `as`, or holds what its kind does not allow | new |
-| P021 | error | two changes of words touch the same words and neither names the other in `base` | new |
-| P022 | error | `base` or `from` names no pending change | new |
+| P021 | error | two changes of words, or two changes of their format, touch the same characters or insert at the same point | new |
+| P022 | error | `base` names no pending change, or one that does not touch this place, or is missing where the place exists only in a pending change; or `from` names no deletion of words | new |
 | P023 | error | added rows or cells outside a `table` | new |
 | R001 | error | quoted words are not in the block | new |
 | R002 | error | quoted words occur more than once and `n` does not say which, or `n` stands where they occur once | new |
@@ -2361,7 +2467,7 @@ Codes marked `new` came with 0.6; `changed` ones mean something else than in 0.5
 | R005 | warning | stored text of a reference or field is out of date | new |
 | R006 | error | row, column, cell or block that does not exist | new |
 | R007 | error | `by` of a change, a comment or an event names nobody in `aim-people` | new |
-| R008 | error | place written in another way than the format writes it: an address that counts without the first words of what it names, `pos` or `end` where `on` can quote the words, `to` that repeats the beginning | new |
+| R008 | error | place written in another way than the format writes it: an address that counts without the first words of what it names, `pos` or `end` where `on` can quote the words, `to` that repeats the beginning, attributes that do not go together (A.13) | new |
 | S000 | error | the file does not parse, or an element is not closed where it must be |  |
 | S001 | error | `html` has no `data-aim` |  |
 | S002 | warning | the file declares a version this tool does not implement |  |
@@ -2376,7 +2482,7 @@ Codes marked `new` came with 0.6; `changed` ones mean something else than in 0.5
 | S013 | error | a part of the file occurs twice |  |
 | S014 | error | parts of the head or the body out of order |  |
 | S015 | error | id that does not fit its pattern, or is reserved |  |
-| S018 | error | id used twice |  |
+| S018 | error | id, or name of a bookmark, used twice |  |
 | S028 | error | markup outside the `html` element |  |
 | S029 | error | element not allowed in the head |  |
 | S030 | error | more than one note for agents, or one with other words than the format gives it |  |
@@ -2389,7 +2495,7 @@ Codes marked `new` came with 0.6; `changed` ones mean something else than in 0.5
 | S044 | error | note without a mark, mark without a note, or note in the wrong place | new |
 | S045 | error | a page setup names a header or footer that does not exist | new |
 | S046 | warning | header or footer that no page setup names | new |
-| S047 | error | the cells of a row do not fill the grid of the table | new |
+| S047 | error | the cells of a row do not fill the grid of the table, or reach out of its rows | new |
 | S048 | error | id that the history has retired is used again | new |
 | S049 | error | section break that names no page setup | new |
 | S050 | error | character that the format does not allow: below U+0020 other than tab and line feed, or U+007F to U+009F | new |
@@ -2421,7 +2527,7 @@ Codes marked `new` came with 0.6; `changed` ones mean something else than in 0.5
 | X003 | error | address that runs code or carries a page (`javascript:`, `vbscript:`, `data:`) |  |
 | X004 | error | `script` that is not one of the four kinds of data, or stands anywhere but in the body |  |
 | X005 | error | `style` element besides `styles` and `aim-engine` |  |
-| X006 | error | `aim-engine` holds something tools never write there (`url(`, `@import`) |  |
+| X006 | error | `aim-engine` holds a selector, a property or words that the list of A.19 does not have there | changed |
 | X007 | error | content policy missing or changed | new |
 | X008 | error | HTML block with something outside its allow-list | new |
 | X009 | error | drawing with something outside its allow-list | new |
@@ -2470,6 +2576,93 @@ Their codes are not used again.
 | D004 | see V008 |
 | D005 | no page-break element |
 | D006 | no page-break element |
+
+### A.19 Selectors in the rules for browsers
+
+The rules of section 15 are read back against this list (`X006`), whatever made them. Before that, a selector with commas is taken apart, and `:where(a,b)::before` is read as `a::before` and `b::before`. Each one fits a pattern as a whole and sets only the properties named under it. A `<name>` in a pattern stands for the pattern at the end.
+
+```text
+the page
+  :root|body
+  sets: background color-scheme counter-reset margin
+parts that are seen
+  main|#page-parts|aim-changes|aim-comments
+  sets: border-top box-sizing color counter-reset display font margin max-width padding
+parts that are not
+  aim-people|aim-ranges|aim-assets
+  sets: display
+titles of parts
+  (?:header|footer|aim-changes|aim-comments)::before
+  sets: color content display font
+a change, a comment
+  aim-change|aim-comment|aim-change\[style\]|aim-comment\[re\]
+  sets: all display margin margin-left
+the line above it, the reason below
+  aim-change::before|aim-comment(?:\[on\]|\[re\])?::before|aim-change\[why\]::after
+  sets: color content display font
+the name of an author
+  \[by=[a-z][a-z0-9]{1,2}\]
+  sets: --who
+paragraphs in them
+  :is\(aim-(?:changes|comments)(?:,aim-comments)?\) :is\(<p>(?:,<p>)*\)
+  sets: font margin padding text-indent
+and no number before them
+  :is\(aim-(?:changes|comments)(?:,aim-comments)?\) :is\(<p>(?:,<p>)*\)::before
+  sets: content
+words
+  b|sup|sub|ins|del|nav a|a\.(?:ref|fn|en)(?::empty)?|a\[href\]:not\(\[class\]\)
+  sets: background color counter-increment direction display font-family font-size font-style font-variant font-weight letter-spacing line-height text-align text-decoration text-transform vertical-align
+the mark of a note
+  a\.(?:fn|en):empty::after
+  sets: content font-size line-height vertical-align
+paragraphs, styles and looks
+  <p>|\.<name>|<p>:where\(\.<name>\)
+  sets: background color counter-increment counter-set direction display font font-family font-kerning font-size font-style font-variant font-weight hyphens letter-spacing line-height margin margin-bottom margin-left margin-right margin-top orphans overflow-wrap padding-bottom padding-left padding-right padding-top tab-size text-align text-decoration text-indent text-transform vertical-align white-space widows
+one after another of the same style
+  (?:<p>:not\(\[class\]\)|\.<name>)(?:\+|:has\(\+)(?:<p>:not\(\[class\]\)|\.<name>)\)?
+  sets: margin-bottom margin-top
+one-off looks
+  <element>(?:\.<name>)*\[style=<string>\]
+  sets: background color counter-increment counter-set direction display float font font-family font-kerning font-size font-style font-variant font-weight height hyphens letter-spacing line-height margin margin-bottom margin-left margin-right margin-top orphans overflow-wrap padding-bottom padding-left padding-right padding-top tab-size text-align text-decoration text-indent text-transform vertical-align white-space widows
+the number of a paragraph
+  (?:<p>|\.<name>|<p>(?:\.<name>)*\[style=<string>\])::before
+  sets: background color content direction display font-family font-size font-style font-variant font-weight letter-spacing line-height min-width text-align text-decoration text-indent text-transform vertical-align
+columns that a row leaves out
+  tr(?:\.<name>)*\[style=<string>\]::before
+  sets: content display
+turned, mirrored, on the same page
+  \[style\*=\"--(?:turn:|flip:[a-z]+|break:continuous)\"\]
+  sets: break-before rotate scale
+blocks
+  figure|nav|aim-html|aim-keep|table|aside(?:\.en|:not\(\.en\))?|header|footer
+  sets: background border-collapse border-left box-sizing color contain counter-increment counter-reset counter-set direction display font font-family font-kerning font-size font-style font-variant font-weight hyphens letter-spacing line-height margin margin-bottom margin-left margin-right margin-top orphans overflow overflow-wrap padding-bottom padding-left padding-right padding-top position tab-size text-align text-decoration text-indent text-transform vertical-align white-space widows
+the number of a note
+  aside(?:\.en|:not\(\.en\)|:has\(>p\))::before
+  sets: content float font-size margin-right
+cells
+  td|(?:table(?:\.<name>|\[style=<string>\])(?:\[data-look~=[a-z-]+\]|:not\(\[data-look~=[a-z-]+\]\)|:not\(#<id>\)|:has\(>thead>tr:nth-child\((?:\d+n\+)?\d+\):last-child\)|:not\(:has\(>thead\)\))*>(?:\*>tr|:is\(thead,tbody:not\(thead\+\*\)\)>tr:first-child|tbody>tr:last-child(?::not\(tbody:not\(thead\+\*\)>:only-child\))?|(?:thead|tbody)>tr:nth-child\((?:\d+n\+)?\d+\)(?::not\(\[data-look~=[a-z-]+\]>(?:tbody>|\*>\*>):last-child\))?)>td(?::first-child|:last-child|:nth-child\((?:\d+n\+)?\d+\)(?::not\(\[data-look~=[a-z-]+\]>(?:tbody>|\*>\*>):last-child\))?)?|#<id>>(?:thead|tbody)>tr:nth-child\((?:\d+n\+)?\d+\)>td:nth-child\((?:\d+n\+)?\d+\))(?::has\(>p\)|>p)?
+  sets: background border border-bottom border-left border-right border-top color counter-increment counter-set direction display font font-family font-kerning font-size font-style font-variant font-weight hyphens letter-spacing line-height margin margin-bottom margin-left margin-right margin-top orphans overflow-wrap padding padding-bottom padding-left padding-right padding-top tab-size text-align text-decoration text-indent text-transform vertical-align white-space widows writing-mode
+paragraphs in cells
+  p:where\((?:table(?:\.<name>|\[style=<string>\])(?:\[data-look~=[a-z-]+\]|:not\(\[data-look~=[a-z-]+\]\)|:not\(#<id>\)|:has\(>thead>tr:nth-child\((?:\d+n\+)?\d+\):last-child\)|:not\(:has\(>thead\)\))*>(?:\*>tr|:is\(thead,tbody:not\(thead\+\*\)\)>tr:first-child|tbody>tr:last-child(?::not\(tbody:not\(thead\+\*\)>:only-child\))?|(?:thead|tbody)>tr:nth-child\((?:\d+n\+)?\d+\)(?::not\(\[data-look~=[a-z-]+\]>(?:tbody>|\*>\*>):last-child\))?)>td(?::first-child|:last-child|:nth-child\((?:\d+n\+)?\d+\)(?::not\(\[data-look~=[a-z-]+\]>(?:tbody>|\*>\*>):last-child\))?)?|#<id>>(?:thead|tbody)>tr:nth-child\((?:\d+n\+)?\d+\)>td:nth-child\((?:\d+n\+)?\d+\))>\*\)
+  sets: background color counter-increment counter-set direction display font font-family font-kerning font-size font-style font-variant font-weight hyphens letter-spacing line-height margin margin-bottom margin-left margin-right margin-top orphans overflow-wrap padding-bottom padding-left padding-right padding-top tab-size text-align text-decoration text-indent text-transform vertical-align white-space widows
+cells and notes with blocks
+  (?:td|aside):has\(>p,>h1,>h2,>h3,>table\)
+  sets: white-space
+an empty paragraph keeps its height
+  (?:<p>|td):empty::after
+  sets: content
+breaks
+  hr|p:has\(>br\.page\)|#<id>~\*
+  sets: border border-top break-after break-before margin page
+
+<p>: (?:p|h[1-6])
+<id>: [a-z][a-z0-9]{3,63}
+<name>: [^\W\d_A-Z][^\W_A-Z]*(?:-[^\W_A-Z]+)*
+<string>: "(?:[^"\\\n]|\\(?:["\\]|[0-9a-f]{1,6} ))*"
+<element>: (?:p|h[1-6]|table|tr|td|figure|nav|aim-html|aim-keep|span|a|svg|math|hr)
+```
+
+Around the rules stand at most `@media screen` and `@media print`, and `@counter-style aim-a` and `aim-A` with the 26 letters. Functions are `attr`, `calc`, `counter`, `max`, `var`. Strings stand in `content`, `font`, `font-family` and `--who` only; those of `content` are texts of the lists of this document or one of these: `"Header "`, `"Footer "`, `"Suggested changes"`, `"Comments"`, `" "`, `", "`, `" \u2013  "`, `" \u201c"`, `"\u201d"`, `"\t"`, `"\u00a0"`, `"\u200b"`; those of `--who` are names from `aim-people`. `display:none` is for the parts that are not seen, in print for what stands beside the text, and where a style of the document says it.
 <!-- END tables -->
 
 ## Appendix B. Word features and their form

@@ -54,15 +54,27 @@ Tables: what `td` may say when it holds blocks; borders on a table and in parts.
 Changes: places as numbers and what happens to them; notes that come with an
 insertion; where new words go; words that lose all marks; the second empty block of
 a split; what moves with a join; `after` in tables, beside notes and floating
-things; added columns; the order of several additions.
-History: `line` in `modify`; `follow`; `base` in the event of a dependent change; a
+things; added columns; the order of several additions. A base has to do something
+at the place that the dependent change names, and what exists only in a pending
+change is reached through it alone, rows and cells as `c-10 r1 c2`; two format
+changes of the same words; comments on the words of a change; a closed list of the
+attributes of each kind of change.
+History: `line` in `modify`; `follow`; `base` in the event of a dependent change;
+`proposed` on the first event of a decision and on no other; the pending changes
+followed backwards, so that each field of a decision is compared with something; a
 history that begins again; the event `upgrade`; the manifest of the kept parts; the
 version of the browser rules. `superseded` is gone: a change is accepted or
 rejected.
-Security: the lists for drawings, formulas and HTML blocks; the limits.
+Security: the lists for drawings, formulas and HTML blocks; the limits, among them
+63 columns and 100 changes that build on each other; a largest value for every
+number; one way for text into the rules for browsers, and the list of selectors
+against which the finished rules are read back.
 All of the table "What became of 0.5".
 
 ## Left for a later step
+
+Who undid a rejection, and when, is not recorded: the change is pending again and
+nothing says since when. A third decision, `reopened`, would.
 
 Shapes with free outlines, connectors and groups; words for charts; which MathML
 stands for which structure of Word; sources of citations; mixed cases of
@@ -78,13 +90,13 @@ without any look. The text and tags in `main` alone are 6,402; the
 styles, 2,610, are a fixed cost that these one-page documents hardly share out.
 Pending changes cost 1,005 against 1,973.
 
-What `cat` prints of the ten files: 25,885 tokens, of which 13,087 stand before the
+What `cat` prints of the ten files: 25,427 tokens, of which 12,647 stand before the
 end of the comments. Before the browser rules were cut to what a document needs and
 the pictures, the history and the kept parts were put behind them, it was 40,412
-with 13,029 at the front. The browser rules alone went from 21,269 to 6,267.
+with 13,029 at the front. The browser rules alone went from 21,269 to 6,249.
 
 Shortenings that were measured and left: widths of columns in one attribute saves
 1.3 %, lengths without `pt` 1.3 % (and is no CSS), no end tags 4.7 % and no quotes
 4.4 % (both make hand edits fragile), no ids where nothing names a block 5.7 % (an
-agent then has no address for it). A note for agents of 40 words in place of 62
-would save 43 tokens in each file.
+agent then has no address for it). The note for agents was cut from 62 words
+to 40, which saves 44 tokens in each file.

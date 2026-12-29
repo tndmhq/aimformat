@@ -19,14 +19,17 @@ from __future__ import annotations
 
 import base64
 import copy
+import datetime
 import hashlib
 import io
 import json
+import os
 import re
 import sys
 import textwrap
 import zipfile
 import zlib
+from functools import lru_cache
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -45,12 +48,15 @@ STYLED = (*PARAGRAPHS, "table")
 LISTS = ("aim-people", "aim-changes", "aim-comments", "aim-ranges")
 SVG_NAMES = {n.lower(): n for n in REG["security"]["svg_elements"]}
 SVG_ATTRS = {n.lower(): n for n in REG["security"]["svg_attributes"]}
-ADDRESS = re.compile(r"([a-z][a-z0-9-]*)(?: r(\d+))?(?: c(\d+))?(?: b(\d+))?")
+COUNTED = r"[1-9]\d{0,4}"  # a number in an address
+ADDRESS = re.compile(rf"([a-z][a-z0-9-]*)(?: r({COUNTED}))?(?: c({COUNTED}))?(?: b({COUNTED}))?")
 PICTURE = re.compile(r"#(img-[0-9a-f]{6,64})")
 INVISIBLE = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\ufffc]")
+NOT_IN_CSS = re.compile("[\x00-\x1f\x7f-\xa0\xad\u2028\u2029]|" + INVISIBLE.pattern)
 NOT_ALLOWED = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 MOST = {name: most for name, (most, _) in REG["security"]["limits"].items()}
 LONGEST = 80  # characters of a quote
+NBSP = "\u00a0"
 MARK = "\ufffc"  # stands for a picture or a mark without text
 
 
@@ -63,6 +69,11 @@ def _value_pattern(pattern: str) -> re.Pattern[str]:
 VALUES = {name: _value_pattern(p["pattern"]) for name, p in PROPS.items()}
 PAGE_MARGIN = _value_pattern(PROPS["margin"]["page"]["pattern"])
 NAME = _value_pattern("<name>")
+FITS = {
+    name: re.compile(row["pattern"])
+    for name, row in {**REG["attributes"], **REG["control_attributes"]}.items()
+    if "pattern" in row
+}
 OTHER_SPELLING = {
     "line-height": "--line", "font": "font-family, font-size", "background-color": "background",
     "list-style": "--list", "list-style-type": "--list", "float": "--wrap", "position": "--at",
@@ -93,6 +104,8 @@ class Node:
         self.kids: list[Node | str] = []
         self.raw = ""  # content that is not parsed (scripts, HTML blocks)
         self.up: Node | None = None
+        self.places: tuple | None = None  # the grid of a table, once it is made
+        self.rows: list[Node] = []  # and its rows
 
     def get(self, name: str) -> str:
         return self.attrs.get(name) or ""
@@ -111,7 +124,19 @@ class Node:
 
     @property
     def style(self) -> list[tuple[str, str]]:
+        """The declarations as they are written, right or wrong."""
         return split_declarations(self.get("style"))
+
+    @property
+    def look(self) -> dict[str, str]:
+        """The declarations that fit their grammar, and nothing else. What is
+        computed is computed from these."""
+        return dict(sound(self.get("style")))
+
+    def number(self, name: str, other: int = 1) -> int:
+        """An attribute that counts, when it fits its pattern."""
+        value = self.get(name)
+        return int(value) if FITS[name].fullmatch(value) else other
 
 
 class Broken(Exception):
@@ -148,6 +173,8 @@ class _Builder(HTMLParser):
 
     def handle_starttag(self, tag, attrs, closed=False):
         line = self.getpos()[0]
+        if len(self.open) >= MOST["elements inside each other"]:
+            raise TooMuch(f"line {line}: <{tag}> is nested too deep")
         foreign = any(n.tag in ("svg", "math") for n in self.open) or tag == "svg"
         names = [SVG_ATTRS.get(k, k) if foreign else k for k, _ in attrs]
         if len(set(names)) != len(names):
@@ -351,11 +378,7 @@ def tidy(decls: list[tuple[str, str]], on: str) -> list[tuple[str, str]]:
     """The one spelling of the values of a rule or an element. What does not
     fit its grammar is left alone; the checker reports it."""
     d = dict(decls)
-    if len(d) != len(decls) or any(
-        n not in VALUES
-        or not (PAGE_MARGIN if (n, on) == ("margin", "page") else VALUES[n]).fullmatch(v)
-        for n, v in decls
-    ):
+    if len(d) != len(decls) or not all(fits(n, v, on) for n, v in decls):
         return decls
     boxes = on in ("td", "table", "part", "figure")
     for name in ("padding", "border"):
@@ -415,6 +438,18 @@ def split_declarations(text: str) -> list[tuple[str, str]]:
     return out
 
 
+def fits(name: str, value: str, on: str = "") -> bool:
+    """Whether a value is one that the property can have there."""
+    pattern = PAGE_MARGIN if (name, on) == ("margin", "page") else VALUES.get(name)
+    return bool(pattern and pattern.fullmatch(value))
+
+
+@lru_cache(maxsize=4096)
+def sound(text: str, on: str = "") -> tuple[tuple[str, str], ...]:
+    """The declarations that fit their grammar."""
+    return tuple(d for d in split_declarations(text) if fits(*d, on))
+
+
 def join_declarations(items: list[tuple[str, str]]) -> str:
     ordered = sorted(items, key=lambda d: ORDER.get(d[0], len(ORDER)))
     return ";".join(f"{n}:{v}" for n, v in ordered)
@@ -424,7 +459,8 @@ class Rule:
     def __init__(self, head: str, body: str, line: int):
         self.head, self.line = head, line
         self.inner: list[Rule] = []
-        self.decls: list[tuple[str, str]] = []
+        self.decls: list[tuple[str, str]] = []  # as written
+        self.good: dict[str, str] = {}  # those that fit
         if head.startswith(("@list ", "@table ")):
             self.kind, self.name = head[1:].split(" ", 1)
             self.selectors: list[str] = []
@@ -435,9 +471,10 @@ class Rule:
             self.name = head[5:].strip() if self.kind == "page" else ""
             self.selectors = [] if head.startswith("@") else split_outside(head, ",")
             self.decls = split_declarations(body)
+            self.good = dict(sound(body, "page" if self.kind == "page" else ""))
 
     def get(self, name: str) -> str:
-        return dict(self.decls).get(name, "")
+        return self.good.get(name, "")
 
     def text(self) -> str:
         if self.inner:
@@ -465,6 +502,10 @@ class Styles:
             lead = len(m[0]) - len(m[0].lstrip())
             self.rules.append(Rule(m[1].strip(), m[2], text.count("\n", 0, at + lead)))
             at = m.end()
+        self.with_selector: dict[str, list[int]] = {}  # places in ``rules``
+        for i, r in enumerate(self.rules):
+            for s in r.selectors:
+                self.with_selector.setdefault(s, []).append(i)
 
     def text(self) -> str:
         return "".join(r.text() + "\n" for r in self.rules) + self.rest
@@ -486,10 +527,9 @@ class Styles:
     def of(self, selector: str) -> dict[str, str]:
         """What the rules with this selector say together."""
         out: dict[str, str] = {}
-        for r in self.rules:
-            if selector in r.selectors:
-                for name, value in r.decls:
-                    put(out, name, value)
+        for i in self.with_selector.get(selector, []):
+            for name, value in self.rules[i].good.items():
+                put(out, name, value)
         return out
 
     def named(self, kind: str) -> dict[str, Rule]:
@@ -507,8 +547,7 @@ class Styles:
         style, then the looks in the order of their rules."""
         if cls in REG["reserved_classes"] or cls in self.named("table"):
             return -1
-        found = [i for i, r in enumerate(self.rules) if "." + cls in r.selectors]
-        return found[0] if found else len(self.rules)
+        return self.with_selector.get("." + cls, [len(self.rules)])[0]
 
     def element(self, style: str) -> str:
         """The element a paragraph style is written on."""
@@ -524,13 +563,14 @@ class Styles:
         found = [r for r in lists[m[1]].inner if r.head == m[3]]
         if not found:
             return None
-        out = dict(found[0].decls)
+        out = dict(found[0].good)
         for r in lists[m[1] + m[2]].inner if m[2] and m[1] + m[2] in lists else []:
             if r.head == m[3]:
-                out.update(r.decls)
+                out.update(r.good)
         return out
 
 
+FLOWS = ("td", "aside", "figure", "header", "footer", "nav", "aim-keep")
 HOLDS_TEXT = ("td", "aside", "figure", "aim-keep", "aim-comment", "aim-change", "ins", "del")
 SIDES = ("top", "right", "bottom", "left")
 
@@ -579,6 +619,14 @@ def name_for(cls: str) -> str:
 
 
 # ------------------------------------------------------- text and addresses
+# A text and where each of its characters comes from: (address or change, number).
+Seen = tuple[str, list[tuple[str, int]]]
+
+
+def from_one(text: str, name: str) -> Seen:
+    return text, [(name, i) for i in range(len(text))]
+
+
 def text_of(node: Node) -> str:
     """The text of a block as places count it (spec, "Places")."""
     out = []
@@ -598,6 +646,21 @@ def text_of(node: Node) -> str:
     return "".join(out)
 
 
+def marked(node: Node, around: frozenset = frozenset()) -> list[frozenset]:
+    """For each character of ``text_of`` the marks that it stands in."""
+    out: list[frozenset] = []
+    for kid in node.kids:
+        if isinstance(kid, str):
+            out += [around] * len(kid)
+        elif kid.kids and kid.tag not in ("svg", "math"):
+            look = [(a, kid.attrs[a]) for a in ("class", "style") if a in kid.attrs]
+            mark = () if kid.tag in ("span", "a") and not look else (kid.tag, *look)
+            out += marked(kid, around | {mark} if mark else around)
+        else:
+            out += [around] * len(text_of(wrap(kid)))
+    return out
+
+
 def first_text(node: Node) -> str:
     """The first text in a cell, note or row that has any."""
     if node.tag in ("tr", "table") or holds_blocks(node):
@@ -614,38 +677,40 @@ def first_words(text: str, most: int = 40) -> str:
 
 
 def grid(table: Node) -> tuple[dict[tuple[int, int], Node], list[int], int]:
-    """Place of every cell, width of every row, number of columns."""
-    rows = [
-        r
-        for k in table.elements()
-        for r in (k.elements() if k.tag == "thead" else [k])
-        if r.tag == "tr"
-    ]
-    taken: set[tuple[int, int]] = set()
-    cells, widths = {}, []
+    """Place of every cell, width of every row, number of columns. Made row by
+    row from the cells that still reach down, so it needs no more room than a
+    row has columns; a row that is wider than a table can be ends there."""
+    if table.places:
+        return table.places
+    rows, most = rows_of(table), MOST["columns of a table"]
+    cells: dict[tuple[int, int], Node] = {}
+    widths, down = [], {}  # down: column -> rows that its merged cell still covers
     for y, row in enumerate(rows, 1):
-        style = dict(row.style)
-        x = 1 + int(style.get("--before", 0))
+        x = 1 + int(row.look.get("--before", 0))
+        mine: dict[int, int] = {}
         for cell in row.elements():
-            while (y, x) in taken:
+            while x in down:
                 x += 1
+            if x > most:
+                break
             cells[(y, x)] = cell
-            wide, high = int(cell.get("colspan") or 1), int(cell.get("rowspan") or 1)
-            taken |= {(y + dy, x + dx) for dy in range(high) for dx in range(wide)}
+            wide, high = cell.number("colspan"), cell.number("rowspan")
+            mine |= {x + i: high for i in range(wide)}
             x += wide
-        last = max([px for py, px in taken if py == y], default=x - 1)
-        widths.append(last + int(style.get("--after", 0)))
-    cols = [c for k in table.elements() if k.tag == "colgroup" for c in k.elements()]
-    return cells, widths, len(cols) or max(widths, default=0)
+        last = max([*down, *mine], default=x - 1)
+        clash = bool(down.keys() & mine.keys())  # a wide cell over one from above
+        widths.append(-1 if clash else last + int(row.look.get("--after", 0)))
+        down = {c: n - 1 for c, n in {**down, **mine}.items() if n > 1}
+    cols = sum(len(k.elements()) for k in table.elements() if k.tag == "colgroup")
+    table.places = (cells, widths, cols or max(widths, default=0))
+    return table.places
 
 
 def rows_of(table: Node) -> list[Node]:
-    return [
-        r
-        for k in table.elements()
-        for r in (k.elements() if k.tag == "thead" else [k])
-        if r.tag == "tr"
-    ]
+    if not table.rows:
+        parts = [k.elements() if k.tag == "thead" else [k] for k in table.elements()]
+        table.rows = [r for part in parts for r in part if r.tag == "tr"]
+    return table.rows
 
 
 def sha(text: str | bytes) -> str:
@@ -689,6 +754,14 @@ class Doc:
         part = self.part("script", f"application/{name}")
         return part.raw.strip("\n") if part else ""
 
+    def table(self, name: str) -> Node | None:
+        """The table with an id, or the one with the rows, cells or columns that
+        a pending change adds."""
+        node = self.ids.get(name)
+        if node is not None and node.tag == "aim-change":
+            node = node.elements()[0] if [k.tag for k in node.elements()] == ["table"] else None
+        return node if node is not None and node.tag == "table" else None
+
     def at(self, address: str) -> Node | None:
         """The element an address names; None when there is none."""
         m = ADDRESS.fullmatch(address)
@@ -696,7 +769,8 @@ class Doc:
         if not m or node is None:
             return None
         if m[2] or m[3]:
-            if node.tag != "table":
+            node = self.table(m[1])
+            if node is None:
                 return None
             cells, _, columns = grid(node)
             rows = rows_of(node)
@@ -836,24 +910,30 @@ class Check:
 
     def __init__(self, text: str):
         self.found: list[tuple[str, int, str]] = []
-        self.text = text
+        self.text, self.lines = text, text.split("\n")
+        if len(text.encode()) > MOST["file"]:
+            self.say("X010", 0, "file too large")
+            return
         try:
             self.doc = doc = Doc(text)
-        except Broken as e:
+        except TooMuch as e:
+            self.say("X010", 0, str(e))
+            return
+        except (Broken, ValueError) as e:  # ValueError: a character reference of 5,000 digits
             self.say("S000", 0, str(e))
             return
         self.found += doc.notes
         for n in doc.html.walk():
-            above = [u.tag for u in up(n)]
-            deep, tables = MOST["elements inside each other"], MOST["tables inside each other"]
-            if len(above) == deep or above.count("table") == tables:
-                self.say("X010", n.line, f"<{n.tag}> is nested too deep")
-        if len(text.encode()) > MOST["file"]:
-            self.say("X010", 0, "file too large")
+            if n.tag == "table":
+                if sum(u.tag == "table" for u in up(n)) == MOST["tables inside each other"]:
+                    self.say("X010", n.line, "a table is nested too deep")
         if m := NOT_ALLOWED.search(text):
             self.say("S050", text.count("\n", 0, m.start()) + 1, repr(m[0]))
         self.used: set[str] = set()
-        self.quoted: dict[str, list[tuple[int, int, str]]] = {}
+        self.lane: dict[str, Node] = {}  # the pending changes by id
+        self.new_ones: list[Node] = []  # changes that add blocks to main
+        self.order = {id(n): i for i, n in enumerate(doc.body.walk())}
+        self.kid_at = {id(k): i for n in doc.body.walk() for i, k in enumerate(n.kids)}
         self.shell()
         self.check_styles()
         self.vocabulary()
@@ -1057,10 +1137,8 @@ class Check:
                 self.say("V007", line, name)
             elif carrier not in PROPS[name]["on"]:
                 self.say("V023", line, f"{name} on {REG['carriers'].get(carrier, carrier)}")
-            else:
-                wanted = PAGE_MARGIN if (name, carrier) == ("margin", "page") else VALUES[name]
-                if not wanted.fullmatch(value):
-                    self.say("V008", line, f"{name}:{value}")
+            elif not fits(name, value, carrier):
+                self.say("V008", line, f"{name}:{value[:60]}")
         names = [n for n, _ in decls]
         if len(names) != len(set(names)):
             self.say("V006", line, "a property twice in one rule")
@@ -1166,16 +1244,15 @@ class Check:
             for name, value in n.style if carrier == "text" else ():
                 if mark := AS_MARK.get((name, value)):
                     self.say("V026", n.line, f"{name}:{value} is written <{mark}>")
-        use = dict(n.style).get("--list", "none")
+        use = n.look.get("--list", "none")
         if use != "none" and self.doc.styles.level(use) is None:
             self.say("V024", n.line, use)
-        for a, pattern in ATTRIBUTE_VALUES.items():
-            if a in n.attrs and not re.fullmatch(pattern, n.get(a)):
-                self.say("V003", n.line, f"{a}={n.get(a)!r}")
-        for a in {"width", "height"} & n.attrs.keys():
-            pattern = REG["values"]["size"]["pattern"] if n.tag == "svg" else r"[1-9]\d*"
-            if not re.fullmatch(pattern + ("|0" if n.up.tag == "aim-assets" else ""), n.get(a)):
-                self.say("V003", n.line, f"{a}={n.get(a)!r}")
+        for a in n.attrs.keys() & FITS.keys() - {"at"}:
+            pattern, value = FITS[a].pattern, n.get(a)
+            if a in ("width", "height") and n.tag == "svg":
+                pattern = "0" if n.up.tag == "aim-assets" else REG["values"]["size"]["pattern"]
+            if not re.fullmatch(pattern, value) or (a == "data-date" and not a_day(value)):
+                self.say("V003", n.line, f"{a}={value[:60]!r}")
         if n.tag != "aim-change":
             self.class_names(n, carrier)
         if "data-field" in n.attrs:
@@ -1263,7 +1340,7 @@ class Check:
     def lines_differ(self, block: Node) -> bool:
         """A block takes as many lines as the canonical form gives it."""
         want = block_lines(block)
-        have = self.text.split("\n")[block.line - 1 : block.line - 1 + len(want)]
+        have = self.lines[block.line - 1 : block.line - 1 + len(want)]
         return bool(have) and (
             not have[-1].endswith(want[-1][-6:]) or any(h[:1] in " \t" for h in have)
         )
@@ -1300,9 +1377,18 @@ class Check:
         ):
             self.say("S042", table.line, "order inside a table")
         cells, widths, columns = grid(table)
+        if max(columns, *widths, 0) > MOST["columns of a table"]:
+            self.say("X010", table.line, f"{max(columns, *widths)} columns")
+        parts = [k.elements() for k in table.elements() if k.tag == "thead"]
+        parts.append([k for k in table.elements() if k.tag == "tr"])
+        for rows in parts:
+            for left, row in zip(range(len(rows), 0, -1), rows, strict=True):
+                if any(cell.number("rowspan") > left for cell in row.elements()):
+                    self.say("S047", row.line, "a merged cell reaches out of its rows")
         for y, w in enumerate(widths, 1):
             if w != columns:
-                self.say("S047", table.line + y, f"row {y} fills {w} of {columns} columns")
+                fills = f"fills {w} of {columns} columns" if w >= 0 else "has cells over each other"
+                self.say("S047", table.line + y, f"row {y} {fills}")
         for cell in cells.values():
             if cell.tag != "td":
                 self.say("V026" if cell.tag == "th" else "S042", cell.line, cell.tag)
@@ -1336,11 +1422,12 @@ class Check:
             return
         try:
             tree, notes = parse(body[1])
-        except Broken as e:
-            self.say("X008", node.line, str(e))
+        except (Broken, ValueError) as e:
+            self.say("X010" if isinstance(e, TooMuch) else "X008", node.line, str(e))
             return
         for code, _, message in notes:
             self.say("X008", node.line, f"{code} {message}")
+        usable = can_be_used(tree)
         for n in list(tree.walk())[1:]:
             inside = "svg" in {u.tag for u in up(n)}
             tags = sec["svg_elements" if inside else "html_block_elements"]
@@ -1349,7 +1436,7 @@ class Check:
                 self.say("X008", node.line, f"<{n.tag}>")
             for a in n.attrs.keys() - names:
                 self.say("X008", node.line, f"{a} on <{n.tag}>")
-            if bad := outside(n, tree):
+            if bad := outside(n, usable):
                 self.say("X008", node.line, bad)
             css = n.raw if n.tag == "style" else n.get("style")
             if bad := refused_css(css):
@@ -1450,7 +1537,7 @@ class Check:
             for n in self.doc.entries(tag):
                 if n.get("by") not in known:
                     self.say("R007", n.line, n.get("by"))
-                if "at" in n.attrs and not re.fullmatch(TIME, n.get("at")):
+                if "at" in n.attrs and not is_time(n.get("at")):
                     self.say("P013", n.line, n.get("at"))
 
     # -------------------------------------------------- places and changes
@@ -1465,22 +1552,17 @@ class Check:
         elif have == "" != text or len(have or "") > LONGEST:
             self.say("R008", n.line, f"{address}: {name} should be {first_words(text)!r}")
 
-    def spot(self, n: Node, address: str, words: str, nth: str, pos: str) -> tuple[int, int] | None:
-        """Start and end of a place in the text of a block."""
-        block = self.doc.at(address)
-        if block is None:
-            code = "P008" if n.tag == "aim-change" else "R003"
-            self.say("R006" if address.split(" ")[0] in self.doc.ids else code, n.line, address)
-            return None
-        text = text_of(block)
-        if not (pos + nth).isdecimal() and pos + nth:
+    def locate(self, n: Node, text: str, words: str, nth: str, pos: str) -> tuple | None:
+        """Start and end of a place in a text."""
+        if any(v and not FITS[a].fullmatch(v) for a, v in (("n", nth), ("pos", pos))):
             return None  # V003
         if pos:
             if int(pos) > len(text):
                 self.say("R004", n.line, pos)
+                return None
             return int(pos), int(pos)
         if not words:
-            self.say("R008", n.line, f"{address}: neither words nor a number")
+            self.say("R008", n.line, "neither words nor a number")
             return None
         starts = [m.start() for m in re.finditer(f"(?={re.escape(words)})", text)]
         if not starts or (nth and int(nth) > len(starts)):
@@ -1491,49 +1573,313 @@ class Check:
         at = starts[int(nth or 1) - 1]
         return at, at + len(words)
 
-    def changes(self) -> None:
-        doc, taken = self.doc, {}
-        entries = {n.get("id"): n for n in doc.entries("aim-changes")}
-        for n in entries.values():
-            if n.tag != "aim-change":
-                self.say("P001", n.line, n.tag)
+    def spot(self, n: Node, address: str, words: str, nth: str, pos: str) -> tuple | None:
+        """Start and end of a place in the text of a block of the document."""
+        block = self.doc.at(address)
+        if block is None or self.proposed_in(block):
+            missing = block is not None or address.split(" ")[0] not in self.doc.ids
+            self.say("R003" if missing else "R006", n.line, address)
+            return None
+        return self.locate(n, text_of(block), words, nth, pos)
+
+    def together(self, n: Node) -> bool:
+        """The attributes of an entry are those of its kind, and all are there."""
+        rules, kind = REG["together"], n.get("kind") or "(words)"
+        rows = [r[1:] for r in rules["rows"] if r[0] == n.tag and r[1] in ("", kind)]
+        allowed = {*rules["always"][n.tag], *rules["kinds"].get(kind, [])}
+        if "data-control*" in allowed:
+            allowed |= REG["control_attributes"].keys()
+        code = "P020" if n.tag == "aim-change" else "R008"
+        if "id" not in n.attrs:
+            self.say("P002", n.line, f"<{n.tag}> without an id")
+        have = n.attrs.keys()
+        beside = {"end": {"to", "in"}, "end-n": {"end"}, "was": {"pos"}}
+        if n.tag != "aim-change":  # there the content is the quote
+            beside["n"] = {"on"}
+        for part, whole in beside.items():
+            if part in have and not whole & have:
+                self.say("R008", n.line, f"`{part}` without `{' or '.join(sorted(whole))}`")
+        guard = " " in n.get("to")  # there `end` is the guard of the address
+        for a, b in (("pos", "n"), ("end-pos", "end-n"), *([] if guard else [("end-pos", "end")])):
+            if {a, b} <= have:
+                self.say("R008", n.line, f"`{a}` and `{b}` at once")
+        for _, needs, may in rows:
+            if set(needs) <= n.attrs.keys():
+                more = sorted(n.attrs.keys() - allowed - {*needs, *may})
+                empty = [a for a in n.attrs if not n.get(a) and a not in ("on", "end", "done")]
+                if more or empty:
+                    self.say(code, n.line, f"{kind}: {' '.join([*more, *empty])}")
+                return not more
+        self.say(code, n.line, f"{kind} needs {' or '.join(' '.join(r[1]) for r in rows)}")
+        return False
+
+    # ------------------------------------------------ what a change works on
+    def proposed_in(self, node: Node | None) -> str:
+        """The pending change that holds a node, by id."""
+        around = [node, *up(node)] if node is not None else []
+        return next((u.get("id") for u in around if u.tag == "aim-change"), "")
+
+    def bases(self, change: Node) -> list[Node]:
+        """The changes that one builds on, the nearest first."""
+        out, step = [], self.lane.get(change.get("base"))
+        while step is not None and len(out) < MOST["changes that build on each other"]:
+            out.append(step)
+            step = self.lane.get(step.get("base"))
+        return out
+
+    def row_of_things(self, n: Node) -> list[Node] | None:
+        """The things from ``of`` to ``to``: blocks, rows, or the cells between
+        two corners; None when they do not follow each other in one place."""
+        doc, first = self.doc, self.doc.at(n.get("of"))
+        last = doc.at(n.get("to")) if n.get("to") else first
+        a, b = (ADDRESS.fullmatch(n.get(k) or n.get("of")) for k in ("of", "to"))
+        if first is None or last is None or not a or not b:
+            return None
+        counts = [[bool(m[2]), bool(m[3]), bool(m[4])] for m in (a, b)]
+        if counts[0] != counts[1] or (any(counts[0]) and a[1] != b[1]):
+            return None  # a row to a column, or to a block outside
+        if (a[2] or a[3]) and not a[4]:
+            table = doc.table(a[1])
+            top, end = int(a[2] or 1), int(b[2] or MOST["file"])
+            if not a[3]:
+                return rows_of(table)[top - 1 : end] or None
+            left, right = int(a[3]), int(b[3])
+            cells = grid(table)[0].items()
+            return [c for (y, x), c in cells if top <= y <= end and left <= x <= right] or None
+        if first.up is not last.up or first.up is None:
+            return None
+        kids = first.up.kids[self.kid_at[id(first)] : self.kid_at[id(last)] + 1]
+        return [k for k in kids if isinstance(k, Node)] or None
+
+    def next_block(self, block: Node, step: int = 1) -> Node | None:
+        """The neighbour of a block in its flow."""
+        at = self.kid_at[id(block)] + step
+        while block.up and 0 <= at < len(block.up.kids):
+            if isinstance(kid := block.up.kids[at], Node):
+                return kid
+            at += step
+        return None
+
+    def after_join(self, block: Node) -> Node | None:
+        """The paragraph that goes on in this one when its mark is deleted."""
+        after = self.next_block(block)
+        while after and (after.tag == "aside" or after.tag == "figure" and "--wrap" in after.look):
+            after = self.next_block(after)
+        return after if after and after.tag in PARAGRAPHS else None
+
+    def touches(self, change: Node, address: str) -> bool:
+        """Whether a change does something to what an address names."""
+        block = self.doc.at(address)
+        if change.get("in") == address or self.proposed_in(block) == change.get("id"):
+            return True
+        if not change.get("of") or block is None:
+            return False
+        things = self.row_of_things(change) or []
+        if change.get("kind") == "join" and things and things[0].tag in PARAGRAPHS:
+            things = [*things, self.after_join(things[0])]
+        around = [block, *up(block)]
+        return any(t is u for t in things for u in around)
+
+    def seen_after(self, change: Node | None, address: str) -> Seen | None:
+        """The text of a block when a change and all it builds on are accepted;
+        None when it is gone, without a change the text of the document."""
+        chain = [change, *self.bases(change)] if change is not None else []
+        i = next((i for i, c in enumerate(chain) if (id(c), address) in self.seen), len(chain))
+        if i < len(chain):
+            text = self.seen[id(chain[i]), address]
+        else:
+            if (0, address) not in self.seen:
+                block = self.doc.at(address)
+                here = from_one(text_of(block), address) if block is not None else None
+                self.seen[0, address] = here
+            text = self.seen[0, address]
+        for c in reversed(chain[:i]):
+            text = self.seen[id(c), address] = self.settled(c, address, text)
+        return text
+
+    def settled(self, c: Node, address: str, text: Seen | None) -> Seen | None:
+        """What accepting one change makes of the text of one block."""
+        kind, name, block = c.get("kind"), c.get("id"), self.doc.at(address)
+        base = next(iter(self.bases(c)), None)
+        if kind == "add" and self.proposed_in(block) == name:
+            return from_one(text_of(block), name)
+        if kind == "split":
+            whole = self.seen_after(base, c.get("in"))
+            place = whole and self.quiet(c, whole[0], c.get("on"))
+            if place and address == c.get("in"):
+                return whole[0][: place[1]], whole[1][: place[1]]
+            if place and self.proposed_in(block) == name:
+                return whole[0][place[1] :], whole[1][place[1] :]
+        if kind in ("delete", "join") and block is not None:
+            things = self.row_of_things(c) or []
+            if kind == "delete" and any(t is u for t in things for u in [block, *up(block)]):
+                return None
+            next_one = self.after_join(things[0]) if kind == "join" and things else None
+            if next_one is not None and next_one is block:
+                return None
+            if next_one is not None and things[0] is block and text:
+                more = self.seen_after(base, next_one.get("id"))
+                return (text[0] + more[0], text[1] + more[1]) if more else text
+        if kind or c.get("in") != address or text is None:
+            return text
+        old, new, at = "", [], 0
+        for tag, piece in self.quoted(c):
+            if tag != "ins":
+                old += piece
+        place = self.quiet(c, text[0], old)
+        if place is None:
+            return text
+        at, fresh = place[0], 0
+        for tag, piece in self.quoted(c):
+            if tag == "ins":
+                new += [(ch, (name, fresh + i)) for i, ch in enumerate(piece)]
+                fresh += len(piece)
                 continue
+            if tag != "del":
+                new += zip(piece, text[1][at : at + len(piece)], strict=True)
+            at += len(piece)
+        said = "".join(ch for ch, _ in new)
+        return (
+            text[0][: place[0]] + said + text[0][place[1] :],
+            [*text[1][: place[0]], *(o for _, o in new), *text[1][place[1] :]],
+        )
+
+    def quiet(self, n: Node, text: str, words: str) -> tuple | None:
+        """``locate`` for a change that is checked and reported by itself."""
+        found = self.found
+        self.found = []
+        place = self.locate(n, text, words, n.get("n"), n.get("pos"))
+        self.found = found
+        return place
+
+    def quoted(self, n: Node) -> list[tuple[str, str]]:
+        """The content of a change of words as (tag, text), without its notes."""
+        kids = [k for k in n.kids if isinstance(k, str) or k.tag != "aside"]
+        return [(k.tag if isinstance(k, Node) else "", text_of(wrap(k))) for k in kids]
+
+    # ---------------------------------------------------------- the changes
+    def changes(self) -> None:
+        doc, taken, moved = self.doc, {}, {}
+        entries = [n for n in doc.entries("aim-changes") if n.tag == "aim-change"]
+        self.lane = {n.get("id"): n for n in entries}
+        self.seen: dict[tuple[int, str], Seen | None] = {}
+        self.edits: list[tuple[Node, str, list]] = []
+        self.broken = self.circles()
+        for n in entries:
             kind = n.get("kind") or "(words)"
-            if kind not in REG["change_kinds"]:
+            if "kind" in n.attrs and n.get("kind") not in set(REG["change_kinds"]) - {"(words)"}:
                 self.say("P003", n.line, kind)
                 continue
-            for a in ("base", "from"):
-                if n.get(a) and n.get(a) not in entries:
-                    self.say("P022", n.line, n.get(a))
-            chain, step = [n.get("id")], n.get("base")
-            while step in entries and step not in chain:
-                chain.append(step)
-                step = entries[step].get("base")
-            if step in chain:
-                self.say("P015", n.line, " ".join(chain))
+            if not self.together(n):
                 continue
+            if n.get("base") and n.get("base") not in self.lane:
+                self.say("P022", n.line, n.get("base"))
+                continue
+            if n.get("id") in self.broken:
+                self.say(self.broken[n.get("id")], n.line, f"the bases of {n.get('id')}")
+                continue
+            if "from" in n.attrs:
+                self.moved_words(n, moved)
             self.one_change(n, kind)
-            for thing in (n.get("of"),):
-                if thing and kind in ("delete", "format", "move"):
-                    if (thing, kind) in taken:
-                        self.say("P018" if kind == "move" else "P009", n.line, f"{kind} of {thing}")
-                    taken[thing, kind] = n
+            if kind in ("delete", "format", "move", "join") and n.get("of"):
+                self.once(n, kind, taken)
+        self.no_two_on_the_same()
+
+    def circles(self) -> dict[str, str]:
+        """Changes whose bases lead back to themselves (P015) or are too many
+        (X010), and those that build on them."""
+        depth: dict[str, int] = {}
+        bad: set[str] = set()
+        for name in self.lane:
+            path: dict[str, None] = {}
+            step = name
+            while step in self.lane and step not in depth and step not in bad and step not in path:
+                path[step] = None
+                step = self.lane[step].get("base")
+            if step in path or step in bad:
+                bad |= path.keys()
+                continue
+            for step in reversed(path):
+                depth[step] = depth.get(self.lane[step].get("base"), 0) + 1
+        most = MOST["changes that build on each other"]
+        return dict.fromkeys(bad, "P015") | {k: "X010" for k, deep in depth.items() if deep > most}
+
+    def moved_words(self, n: Node, moved: dict[str, str]) -> None:
+        """Words that were moved: this insertion names the deletion."""
+        other = self.lane.get(n.get("from"))
+        gone = {t for t, _ in self.quoted(other)} - {""} if other is not None else set()
+        come = {t for t, _ in self.quoted(n)} - {""}
+        if other is None or other.get("kind") or gone != {"del"} or come != {"ins"}:
+            self.say("P022", n.line, f"from {n.get('from')}: no words that move")
+        elif n.get("from") in moved:
+            self.say("P018", n.line, f"{moved[n.get('from')]} moves the same words")
+        moved[n.get("from")] = n.get("id")
+
+    def once(self, n: Node, kind: str, taken: dict[tuple, str]) -> None:
+        """One thing has one pending deletion, one format change, one move."""
+        address = ADDRESS.fullmatch(n.get("of"))
+        if address and address[3] and not address[2]:  # columns
+            last = ADDRESS.fullmatch(n.get("to") or n.get("of"))
+            columns = range(int(address[3]), int(last[3] or 0) + 1) if last else ()
+            things: list = [(address[1], x) for x in columns]
+        elif self.doc.at(n.get("of")) is None:
+            things = [n.get("of")]  # a style or a page setup
+        else:
+            things = [id(t) for t in self.row_of_things(n) or []]
+        for thing in things:
+            if (thing, kind) in taken:
+                code = "P018" if kind == "move" else "P009"
+                self.say(code, n.line, f"{kind} of {n.get('of')}, as in {taken[thing, kind]}")
+                break
+        taken |= {(thing, kind): n.get("id") for thing in things}
+
+    def no_two_on_the_same(self) -> None:
+        """Two changes never touch the same characters, whichever way they lead
+        to them, and never insert at the same point."""
+        gone: dict[tuple[str, int], str] = {}
+        points: dict[tuple, str] = {}
+        looks: dict[tuple[str, int], str] = {}
+        clash: dict[str, tuple[Node, str]] = {}
+        for n, what, places in self.edits:
+            for place in places:
+                mine = {"del": gone, "format": looks}.get(what, points)
+                other = mine.setdefault(place, n.get("id"))
+                if other != n.get("id"):
+                    clash.setdefault(n.get("id"), (n, other))
+        for n, what, places in self.edits:
+            for left, right in places if what == "ins" else ():
+                other = gone.get(left)
+                if other and other == gone.get(right) and other != n.get("id"):
+                    clash.setdefault(n.get("id"), (n, other))
+        for n, other in clash.values():
+            self.say("P021", n.line, f"{other} touches the same words")
 
     def one_change(self, n: Node, kind: str) -> None:
-        doc, base = self.doc, self.doc.ids.get(n.get("base"))
+        doc, bases = self.doc, self.bases(n)
         tags = {k.tag for k in n.elements()}
-        known = {k.get("id") for k in base.walk()} if base is not None else set()
         full = {a: n.get(a) for a in ("of", "to", "after", "in")}
         if re.match(r"[rc]\d", full["after"]):  # counted in the table or row that `in` names
             first = full["after"] in ("r0", "c0")
             full["after"] = n.get("in") + ("" if first else " " + full["after"])
+        named = []
         for a, value in full.items():
             style = a == "of" and (value.startswith(("@page", ".")) or value in PARAGRAPHS)
-            if value and not style and value.split(" ")[0] not in known and doc.at(value) is None:
+            if not value or style:
+                continue
+            node = doc.at(value)
+            if node is None and not (value in self.lane and value != n.get("id")):
                 missing = value.split(" ")[0] not in doc.ids
                 code = "P011" if a == "after" else "P008" if missing else "R006"
                 self.say(code, n.line, value)
                 return
+            holder = self.proposed_in(node)
+            if holder and holder not in {b.get("id") for b in bases}:
+                self.say("P022", n.line, f"{value} is part of {holder}, which is not a base")
+                return
+            named.append(value)
+        if bases and not any(self.touches(bases[0], v) for v in named):
+            self.say("P022", n.line, f"{n.get('base')} does nothing to {' '.join(named)}")
+            return
         if "of" in n.attrs:
             self.whole_thing(n, kind, full)
         elif kind == "add":
@@ -1543,30 +1889,54 @@ class Check:
             empty = all(k.tag in PARAGRAPHS and not k.kids for k in parts)
             if not empty or ["id" in k.attrs for k in parts] not in ([True], [False, True]):
                 self.say("P020", n.line, "an empty block with the id of the second part")
-            if n.get("pos") not in ("", "0"):
+            if n.get("pos") not in ("", "0") or ("pos" in n.attrs) == ("on" in n.attrs):
                 self.say("R008", n.line, "the words before the split are quoted")
-            self.spot(n, n.get("in"), n.get("on"), n.get("n"), n.get("pos"))
+            seen = self.seen_after(next(iter(bases), None), n.get("in"))
+            if seen is None:
+                self.say("P022", n.line, f"{n.get('in')} is gone in the base")
+            else:
+                place = self.locate(n, seen[0], n.get("on"), n.get("n"), n.get("pos"))
+                if place:
+                    self.edits.append((n, "ins", [self.point(seen, place[1], n.get("in"))]))
         else:
-            self.words(n, kind, base)
+            self.words(n, kind, next(iter(bases), None))
+
+    def point(self, seen: Seen, at: int, address: str) -> tuple:
+        """The two characters between which something is inserted."""
+        origins = seen[1]
+        left = origins[at - 1] if at else ("start", address)
+        return left, origins[at] if at < len(origins) else ("end", address)
 
     def whole_thing(self, n: Node, kind: str, full: dict[str, str]) -> None:
         """delete, move, join, format with ``of``."""
-        doc = self.doc
+        doc, block = self.doc, self.doc.at(n.get("of"))
         if n.kids:
             self.say("P020", n.line, f"{kind} of a thing holds nothing")
+        things = self.row_of_things(n)
         if kind == "move" and " " in full["of"] + full["after"]:
             self.say("P020", n.line, "rows, columns and cells are deleted and added, not moved")
         elif full["of"] == full["to"]:
             self.say("R008", n.line, "`to` repeats `of`")
-        else:
-            block = doc.at(n.get("of"))
-            if block is not None:
-                self.guard(n, full["of"], "on")
-            if block is not None and full["to"]:
+        elif block is not None:
+            self.guard(n, full["of"], "on")
+            if full["to"]:
                 self.guard(n, full["to"], "end")
+            if things is None:
+                self.say("R004", n.line, f"{full['of']} to {full['to']}: not one after the other")
+        if things and kind == "move":
+            self.lands(n, full)
+            target, stays = doc.at(full["after"]), self.next_block(things[0], -1)
+            if any(target is t for t in things) or (target is stays and not full["in"]):
+                self.say("P020", n.line, "the blocks stand there already")
+        if things and kind == "join":
+            if block.tag == "td":
+                if len(things) < 2:
+                    self.say("P020", n.line, "cells that are merged go from `of` to `to`")
+            elif block.tag not in PARAGRAPHS or full["to"] or self.after_join(block) is None:
+                self.say("P020", n.line, "no paragraph that goes on in this one")
         if kind != "format":
             return
-        style, block = n.get("as"), doc.at(n.get("of"))
+        style = n.get("as")
         if block is None:
             fits = not style and "style" in n.attrs
         elif block.tag == "table":
@@ -1583,6 +1953,25 @@ class Check:
                 self.say("V013", n.line, f"{cls}: the style is named by `as`")
         self.declarations(n.style, carrier_of(block) if block else "pstyle", n.line)
         self.used |= {style, *n.classes}
+        if block is not None:
+            named = [c for c in block.classes if doc.styles.sort_of("." + c) != "look"]
+            if block.tag in (*PARAGRAPHS, "table"):
+                own, looks = (
+                    (named or ["none" if block.tag == "table" else block.tag]),
+                    block.classes,
+                )
+                looks = [c for c in looks if c not in named]
+            else:
+                own, looks = [""], block.classes
+            now = [own[0], looks, block.look, block.get("dir"), block.get("data-look")]
+            if now == [style, n.classes, n.look, n.get("dir"), n.get("data-look")]:
+                self.say("P020", n.line, "it looks like that already")
+
+    def lands(self, n: Node, full: dict[str, str]) -> None:
+        """Where new or moved blocks go: behind one, or first in a flow."""
+        holder = self.doc.at(full["in"])
+        if full["in"] and (full["after"] or holder is None or holder.tag not in FLOWS):
+            self.say("P020", n.line, "`in` names a flow, when no block stands before")
 
     def addition(self, n: Node, tags: set[str], full: dict[str, str]) -> None:
         doc, holder = self.doc, self.doc.at(full["in"])
@@ -1597,6 +1986,7 @@ class Check:
             after = n.get("after") or " "
             if after[0] not in "rc":
                 self.say("P011", n.line, "added rows and cells name what stands before them")
+            self.check_table(n.elements()[0])
             _, widths, _ = grid(n.elements()[0])
             _, _, columns = grid(holder) if holder.tag == "table" else ({}, [], 0)
             if after[0] == "r" and set(widths) != {columns}:
@@ -1607,9 +1997,12 @@ class Check:
         elif not tags or tags - {*FLOW, "hr"}:
             self.say("P020", n.line, "added blocks")
         else:
+            self.lands(n, full)
             before = doc.at(full["after"])
             lands = before.up if before is not None else holder or doc.main
-            self.check_flow(n, "new" if lands is doc.main else "change")
+            self.check_flow(n, "new" if lands is doc.main or lands in self.new_ones else "change")
+            if lands is doc.main or lands in self.new_ones:
+                self.new_ones.append(n)
 
     def words(self, n: Node, kind: str, base: Node | None) -> None:
         """Words that go, come or change their look."""
@@ -1617,62 +2010,64 @@ class Check:
         if not changed & {k.tag for k in n.walk()}:
             self.say("P020", n.line, "no change inside")
             return
-        old, edits, at = "", [], 0
-        marks = {k.get("href")[1:] for k in n.walk() if k.tag == "a" and k.classes[:1] == ["fn"]}
+        marks = {
+            k.get("href")[1:]
+            for k in n.walk()
+            if k.tag == "a" and k.classes[:1] and k.classes[0] in ("fn", "en")
+        }
         for note in [k for k in n.elements() if k.tag == "aside"]:
             if note.get("id") not in marks:
                 self.say("S044", note.line, f"{note.get('id')} lacks its mark")
-        for kid in n.kids:
-            if isinstance(kid, Node) and kid.tag == "aside":
+        old, edits = "", []
+        for tag, piece in self.quoted(n):
+            if tag == "ins" and kind == "(words)":
+                edits.append(("ins", len(old), len(old)))
                 continue
-            piece = text_of(wrap(kid))
-            if isinstance(kid, Node) and kid.tag == "ins" and kind == "(words)":
-                edits.append((at, at))
-                continue
-            if isinstance(kid, Node) and (kid.tag == "del" or kind == "format"):
-                edits.append((at, at + len(piece)))
-            old, at = old + piece, at + len(piece)
-        if base is not None:
-            if not any(old in t for t in self.leads_to(base)):
-                self.say("R001", n.line, old[:60])
+            if tag == "del" or (tag and kind == "format"):
+                edits.append((tag if tag == "del" else "format", len(old), len(old) + len(piece)))
+            old += piece
+        address = n.get("in")
+        block, seen = self.doc.at(address), self.seen_after(base, address)
+        if block is None or seen is None:
+            self.say("P022" if base is not None else "P008", n.line, f"{address}: no text there")
             return
-        block = self.doc.at(n.get("in"))
-        if block is not None and ("pos" in n.attrs) != (not old):
+        if ("pos" in n.attrs) != (not old):
             self.say("R008", n.line, "words to quote" if old else "no words and no number")
             return
-        if block is not None and not old:  # the first words of an empty paragraph or cell
-            self.guard(n, n.get("in"), "on")
-            if text_of(block):
+        if not old:  # the first words of an empty paragraph or cell
+            self.guard(n, address, "on")
+            if seen[0]:
                 self.say("R008", n.line, "there are words to quote around the change")
         elif "on" in n.attrs:
             self.say("R008", n.line, "the change quotes the words itself")
-        place = self.spot(n, n.get("in"), old, n.get("n"), n.get("pos"))
-        if place is None or kind == "format":
+        if any(a == b and tag != "ins" for tag, a, b in edits):
+            self.say("P020", n.line, "a mark around no words")
+        parts = [k for k in n.kids if isinstance(k, str) or k.tag != "aside"]
+        for one, two in zip(parts, parts[1:], strict=False):
+            both = {k.tag: inline(k.kids) for k in (one, two) if isinstance(k, Node)}
+            if both.keys() == {"ins", "del"} and both["ins"] == both["del"]:
+                self.say("P020", n.line, "the same words go and come")
+        place = self.locate(n, seen[0], old, n.get("n"), n.get("pos"))
+        if place is None:
             return
-        for a, b in edits:
-            mine = (place[0] + a, place[0] + b)
-            for c, d, other in self.quoted.get(n.get("in"), []):
-                if other != n.get("id") and (mine[0] < d and c < mine[1] or mine == (c, d)):
-                    if (mine[0], c) != (mine[1], d) or mine == (c, d):
-                        self.say("P021", n.line, f"{other} touches the same words")
-            self.quoted.setdefault(n.get("in"), []).append((*mine, n.get("id")))
-
-    def leads_to(self, change: Node) -> list[str]:
-        """The texts a pending change leads to."""
-        if change.get("kind"):
-            return [text_of(k) for k in change.walk() if k.tag in ("td", *PARAGRAPHS)]
-        kids = [k for k in change.kids if isinstance(k, str) or k.tag != "aside"]
-        texts = [(k.tag if isinstance(k, Node) else "", text_of(wrap(k))) for k in kids]
-        old = "".join(t for tag, t in texts if tag != "ins")
-        new = "".join(t for tag, t in texts if tag != "del")
-        block = self.doc.at(change.get("in"))
-        below = self.doc.ids.get(change.get("base"))
-        before = self.leads_to(below) if below else [text_of(block)] if block is not None else []
-        return [t.replace(old, new, 1) for t in before if old in t]
+        if kind == "format" and base is None:
+            if marked(n) == marked(block)[slice(*place)]:
+                self.say("P020", n.line, "the words look like that already")
+        for tag, a, b in edits:
+            a, b = place[0] + a, place[0] + b
+            places = [self.point(seen, a, address)] if tag == "ins" else seen[1][a:b]
+            self.edits.append((n, tag, places))
 
     def remarks(self) -> None:
         """Comments and ranges."""
         doc = self.doc
+        names: set[str] = set()
+        for span in doc.main.walk():
+            name = span.get("data-name").lower()
+            if name and name in names:
+                self.say("S018", span.line, f"two bookmarks named {name}")
+            names.add(name)
+        first_ones = {c.get("id") for c in doc.entries("aim-comments") if "re" not in c.attrs}
         for n in doc.entries("aim-comments") + doc.entries("aim-ranges"):
             if n.tag == "aim-range":
                 kind = n.get("kind")
@@ -1681,29 +2076,63 @@ class Check:
                     self.say("P003", n.line, kind)
                 elif need[kind] not in n.attrs:
                     self.say("V003", n.line, f"a {kind} needs {need[kind]}")
+                    continue
+                if n.get("name") and n.get("name").lower() in names:  # Word drops the second one
+                    self.say("S018", n.line, f"two bookmarks named {n.get('name')}")
+                names.add(n.get("name").lower())
             elif n.tag != "aim-comment":
                 continue  # P001
+            if not self.together(n):
+                continue
             first = "of" if n.get("of") else "in"
             if n.get("to") and n.get("to") == n.get(first):
                 self.say("R008", n.line, f"`to` repeats `{first}`")
             if n.get("re"):
-                if n.get("re") not in {c.get("id") for c in doc.entries("aim-comments")}:
-                    self.say("R003", n.line, n.get("re"))
+                if n.get("re") not in first_ones:
+                    self.say("R003", n.line, f"{n.get('re')} is not the first comment of a thread")
             elif n.get("of"):
+                ends = []
                 for a, words in (("of", "on"), ("to", "end")):
-                    if n.get(a) and doc.at(n.get(a)) is None:
-                        self.say("R003", n.line, n.get(a))
-                    elif n.get(a):
+                    thing = doc.at(n.get(a)) if n.get(a) else None
+                    if n.get(a) and (thing is None or self.proposed_in(thing)):
+                        missing = thing is not None or n.get(a).split(" ")[0] not in doc.ids
+                        self.say("R003" if missing else "R006", n.line, n.get(a))
+                    elif thing is not None:
                         self.guard(n, n.get(a), words)
+                        ends.append(self.order.get(id(thing), 0))
+                counted = " " in n.get("of") + n.get("to")
+                if ends != sorted(ends) or (counted and ends and self.row_of_things(n) is None):
+                    self.say("R004", n.line, n.get("id"))
             else:
                 self.stretch(n)
 
+    def in_a_change(self, n: Node, change: Node) -> None:
+        """A comment on words that exist only in a pending change."""
+        if change.get("kind") == "add":
+            leaves = [k for k in change.walk() if k.tag in (*PARAGRAPHS, "td", "aside", "figure")]
+            texts = [text_of(k) for k in leaves if not holds_blocks(k)]
+            seen: Seen | None = from_one("\n".join(texts), change.get("id"))
+        else:
+            seen = self.seen_after(change, change.get("in"))
+        extra = sorted({"to", "pos", "end-pos"} & n.attrs.keys())
+        if extra or not n.get("on"):
+            self.say("R008", n.line, f"in a pending change words are quoted: {' '.join(extra)}")
+            return
+        place = self.locate(n, seen[0] if seen else "", n.get("on"), n.get("n"), "")
+        if place and "end" in n.attrs:
+            stop = self.locate(n, seen[0], n.get("end"), n.get("end-n"), "")
+            if stop and stop[1] < place[0]:
+                self.say("R004", n.line, n.get("id"))
+            place = stop and (place[0], stop[1])
+        if place and not any(o[0] == change.get("id") for o in seen[1][slice(*place)]):
+            self.say("R008", n.line, f"the words stand in {change.get('in')} itself")
+
     def stretch(self, n: Node) -> None:
         """A place in words, from ``in`` and ``on`` to ``to`` and ``end``."""
-        doc, change = self.doc, self.doc.ids.get(n.get("in"))
-        if change is not None and change.tag == "aim-change":
-            if not any(n.get("on") in t for t in self.leads_to(change)):
-                self.say("R001", n.line, n.get("on"))
+        doc, change = self.doc, self.lane.get(n.get("in"))
+        if change is not None:
+            if change.get("id") not in self.broken:
+                self.in_a_change(n, change)
             return
         start = self.spot(n, n.get("in"), n.get("on"), n.get("n"), n.get("pos"))
         block = doc.at(n.get("in"))
@@ -1720,11 +2149,9 @@ class Check:
             last = doc.at(address)
             if stop is None or last is None:
                 return
-            order = [id(k) for k in doc.main.walk()]
-            if id(block) in order and id(last) in order:
-                ends = (order.index(id(last)), stop[1]), (order.index(id(block)), start[0])
-                if ends[0] < ends[1]:
-                    self.say("R004", n.line, n.get("id"))
+            ends = (self.order.get(id(k), 0) for k in (block, last))
+            if (next(ends), start[0]) > (next(ends), stop[1]):
+                self.say("R004", n.line, n.get("id"))
             if last is block and stop[1] - start[0] <= LONGEST:
                 self.say("R008", n.line, "`on` can quote all of it")
         elif n.get("to"):
@@ -1756,8 +2183,9 @@ class Check:
                         "a cropped or stretched picture has a viewBox, and a size on use",
                     )
         for key, symbol in symbols.items():
+            usable = can_be_used(symbol)
             for n in list(symbol.walk())[1:]:
-                if bad := outside(n, symbol):
+                if bad := outside(n, usable):
                     self.say("X009", n.line, bad)
             inner = symbol.elements()
             if [n.tag for n in inner] == ["image"]:
@@ -1771,7 +2199,7 @@ class Check:
                     continue
                 data = picture_bytes(symbol) or b""
                 size = picture_size(kind, data)
-                stated = tuple(int(inner[0].get(a) or 0) for a in ("width", "height"))
+                stated = tuple(inner[0].number(a, 0) for a in ("width", "height"))
                 if kind != "image/svg+xml" and (not size or size != stated):
                     self.say("S037", symbol.line, f"{key} is {size}, stated {stated}")
                 if symbol.get("viewBox") != "0 0 {} {}".format(*stated):
@@ -1823,8 +2251,8 @@ class Check:
                 same = False  # the document has errors that are reported elsewhere
             if not same:
                 self.say("M006", part.line)
-        if re.search(r"url\(|@import|expression\(|</", part.raw, re.I):
-            self.say("X006", part.line)
+        if bad := refused_rules(part.raw.strip("\n"), doc):
+            self.say("X006", part.line, bad[:160])
 
     def caches(self) -> None:
         doc, now = self.doc, doc_hash(self.doc.units(), self.doc.pictures)
@@ -1871,7 +2299,7 @@ class Check:
                 self.say("X010", i, "history line too long")
             try:
                 event = json.loads(line)
-            except ValueError:
+            except UNREADABLE:
                 event = None
             if not isinstance(event, dict):
                 self.say("H002", i)
@@ -1884,8 +2312,12 @@ class Check:
             if last and event["seq"] != last + 1:
                 self.say("H003", i, "seq")
             last = event["seq"]
-            if "by" in event and event["by"] not in people:
-                self.say("R007", i, event["by"])
+            writer = re.match(
+                r'<aim-change (?:[a-z-]+="[^"]*" )*?by="([^"]*)"', event.get("proposed", "")
+            )
+            for by in [event.get("by"), writer and writer[1]]:
+                if by is not None and by not in people:
+                    self.say("R007", i, by)
             if event["kind"] == "baseline" and log:
                 self.say("H007", i)
                 log = []  # the history begins again
@@ -1893,7 +2325,16 @@ class Check:
         if log[0]["seq"] > 1 and log[0]["kind"] != "baseline":
             self.say("H004", start)
         gone: set[str] = set()
-        for event in log:
+        settled: dict[tuple[str, str], str] = {}
+        for i, event in enumerate(log):
+            if event["kind"] == "resolution":  # the first event of a decision holds the change
+                key, said = (event["change"], event["batch"]), event["decision"] + event["by"]
+                if ("proposed" in event) == (key in settled) or settled.get(key, said) != said:
+                    self.say(
+                        "H003", start + 1 + i, f"{key[0]}: `proposed` stands in the first event"
+                    )
+                    return
+                settled[key] = said
             if event.get("action") == "delete":
                 gone.add(event["target"])
             elif event.get("action") == "add" and event["target"] in gone:
@@ -1944,28 +2385,18 @@ OTHER_ELEMENTS = set(
     big small figcaption caption
     """.split()
 )
-TIME = r"\d{4}-\d\d-\d\dT\d\d:\d\d(?::(?!00)\d\d)?Z"
-ATTRIBUTE_VALUES = {
-    "lang": r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*",
-    "dir": "rtl|ltr",
-    "spellcheck": "false",
-    "colspan": r"[2-9]|[1-5]\d|6[0-3]",
-    "rowspan": r"[2-9]|[1-9]\d+",
-    "data-keep": r"k\d+",
-    "data-sym": r"[^\"]+ [0-9a-f]{4}",
-    "data-date": r"\d{4}-\d\d-\d\d",
-    "data-lock": "field|content|control|both",
-    "n": r"[1-9]\d*",
-    "end-n": r"[1-9]\d*",
-    "pos": r"\d+",
-    "end-pos": r"\d+",
-    "display": "block",
-    "name": r"[^\n]+",
-    "role": "img",
-    "viewBox": r"(-?\d+(\.\d+)? ){2}\d+(\.\d+)? \d+(\.\d+)?",
-    "preserveAspectRatio": "none",
-    "group": "[a-z][a-z0-9-]*",
-}
+
+
+def a_day(text: str) -> bool:
+    """Whether a date or a time names a day that exists."""
+    try:
+        return bool(datetime.date(*map(int, text[:10].split("-"))))
+    except ValueError:
+        return False
+
+
+def is_time(text: str) -> bool:
+    return bool(FITS["at"].fullmatch(text)) and a_day(text)
 
 
 def up(node: Node):
@@ -1990,7 +2421,13 @@ def link_error(href: str) -> str:
     return ""
 
 
-def outside(n: Node, root: Node) -> str:
+def can_be_used(root: Node) -> set[str]:
+    """Addresses of the things in a drawing that hold no ``use`` themselves."""
+    holders = {id(u) for n in root.walk() if n.tag == "use" for u in [n, *up(n)]}
+    return {f"#{n.get('id')}" for n in root.walk() if "id" in n.attrs and id(n) not in holders}
+
+
+def outside(n: Node, usable: set[str]) -> str:
     """An address in a drawing or an HTML block that leaves it, or that could
     make it grow without end; else an empty string."""
     for a, value in n.attrs.items():
@@ -1998,8 +2435,7 @@ def outside(n: Node, root: Node) -> str:
         if "url(" in value.lower() and a != "style" and not re.fullmatch(r"url\(#[\w-]+\)", value):
             return f"{a}={value[:40]}"
         if a == "href" and n.tag == "use":
-            found = [k for k in root.walk() if value and f"#{k.get('id')}" == value]
-            if not found or any(k.tag == "use" for k in found[0].walk()):
+            if value not in usable:
                 return f"use of {value[:40]}: not in the drawing, or it holds a use itself"
         elif a in ("href", "src"):
             kind = value.removeprefix("data:").partition(";base64,")[0]
@@ -2047,6 +2483,118 @@ def refused_css(css: str) -> str:
     return ""
 
 
+STRING = REG["engine"]["names"]["string"]
+RULE_HEAD = re.compile(rf"((?:{STRING}|[^\"'\\{{}}<;])+)\{{")
+RULE_BODY = re.compile(rf"((?:{STRING}|[^\"'\\{{}}<])*)\}}")
+SAID = {"counter", "attr", "var", "calc", "max"}  # functions in the rules for browsers
+
+
+def read_rules(css: str) -> list[tuple[str, str, str]]:
+    """(medium, selector, declarations) of every rule; ValueError when the text
+    is not such rules from end to end."""
+    out, medium, at = [], "", 0
+    while at < len(css):
+        if medium and css[at] == "}":
+            medium, at = "", at + 1
+            continue
+        if not (head := RULE_HEAD.match(css, at)):
+            raise ValueError(f"no rule: {css[at : at + 60]}")
+        at = head.end()
+        if head[1] in ("@media screen", "@media print") and not medium:
+            medium = head[1][7:]
+            continue
+        if not (body := RULE_BODY.match(css, at)):
+            raise ValueError(f"no end: {css[at : at + 60]}")
+        out.append((medium, head[1], body[1]))
+        at = body.end()
+    if medium:
+        raise ValueError("a medium is not closed")
+    return out
+
+
+def commas(text: str) -> list[str]:
+    """Split at commas outside brackets and strings."""
+    out, deep, start = [], 0, 0
+    for m in re.finditer(rf"{STRING}|[(),]", text):
+        deep += {"(": 1, ")": -1}.get(m[0], 0)
+        if m[0] == "," and not deep:
+            out.append(text[start : m.start()])
+            start = m.end()
+    return [*out, text[start:]]
+
+
+def alone(selector: str) -> list[str]:
+    """``:where(a,b)::before`` as ``a::before`` and ``b::before``, and
+    ``p:where(a,b)`` as ``p:where(a)`` and ``p:where(b)``."""
+    m = re.match(r"([a-z0-9]*):where\(", selector)
+    if not m:
+        return [selector]
+    deep, end = 1, m.end()
+    while deep and (n := re.compile(rf"{STRING}|[()]").search(selector, end)):
+        deep, end = deep + {"(": 1, ")": -1}.get(n[0], 0), n.end()
+    inner, after = commas(selector[m.end() : end - 1]), selector[end:]
+    return [f"{m[1]}:where({s}){after}" if m[1] else s + after for s in inner]
+
+
+def _forms() -> list[tuple[str, re.Pattern[str], set[str]]]:
+    names, out = REG["engine"]["names"], []
+    for what, pattern, sets in REG["engine"]["forms"]:
+        for name, meant in names.items():
+            pattern = pattern.replace(f"<{name}>", f"(?:{meant})")
+        out.append((what, re.compile(pattern), set(sets.split())))
+    return out
+
+
+FORMS = _forms()
+
+
+def refused_rules(css: str, doc: Doc) -> str:
+    """What the rules for browsers hold that the closed list (Appendix A.19)
+    does not have there. The text is read as a browser reads it, whoever made
+    it, so a mistake in the procedure that makes the rules shows here."""
+    styles, engine = doc.styles, REG["engine"]
+    try:
+        rules = read_rules(css)
+    except ValueError as e:
+        return str(e)
+    levels = [p.get("--text") or '""' for r in styles.named("list").values() for p in r.inner]
+    words = {*engine["words"], *(w for t in levels for w in re.split("%[1-9]", css_text(t)))}
+    names = {n.get("name") for n in doc.entries("aim-people")}
+    good = [r.good for rule in styles.rules for r in [rule, *rule.inner]]
+    unseen = any(d.get("display") == "none" for d in good)
+    for medium, head, body in rules:
+        decls = split_declarations(body)
+        if head.startswith("@"):
+            letters = r"system:symbolic;symbols:([a-z] ){25}[a-z]"
+            if head not in ("@counter-style aim-a", "@counter-style aim-A") or not re.fullmatch(
+                letters, body, re.I
+            ):
+                return head
+            continue
+        for selector in (s for whole in commas(head) for s in alone(whole)):
+            found = [(what, sets) for what, form, sets in FORMS if form.fullmatch(selector)]
+            if not found:
+                return f"selector {selector}"
+            what, sets = found[0]
+            for name, value in decls:
+                bare = re.sub(STRING, "", value)
+                said = {css_text(s) for s in re.findall(STRING, value)}
+                if name not in sets:
+                    return f"{name} on {selector}"
+                if set(re.findall(r"([\w-]+)\(", bare)) - SAID or re.search(r"[@\\]|//", bare):
+                    return f"{name}:{value}"
+                if name == "display" and "none" in bare:
+                    beside = medium == "print" and selector != "main"
+                    styled = unseen and what not in ("the page", "parts that are seen")
+                    if not (what in engine["hidden"] or beside or styled):
+                        return f"{name}:{value} on {selector}"
+                if said and name not in ("content", "--who", "font-family", "font"):
+                    return f"{name}:{value}"
+                if (name == "content" and said - words) or (name == "--who" and said - names):
+                    return f"{name}:{value}"
+    return ""
+
+
 def canonical(doc: Doc) -> str:
     """The document in its one spelling."""
     root = copy.deepcopy(doc.root)
@@ -2072,7 +2620,7 @@ def canonical(doc: Doc) -> str:
         elif node.tag == "script" and node.get("type") == "application/aim-meta+json":
             try:
                 node.raw = json_line(json.loads(node.raw))
-            except ValueError:
+            except UNREADABLE:
                 pass  # M003
     return serialize(root)
 
@@ -2102,6 +2650,11 @@ def nest(kids: list[Node | str]) -> list[Node | str]:
             flatten(kid.kids, [*around, key] if key not in around else around)
 
     flatten(kids, [])
+    ends: dict[tuple, list[int]] = {}  # first and last run of what is never cut
+    for i, (_, keys) in enumerate(runs):
+        for k in keys:
+            if k[-1] == "whole":
+                ends.setdefault(k, [i, i])[1] = i
 
     def reach(key: tuple, at: int, last: int, opened: list[tuple]) -> int:
         end = at
@@ -2109,12 +2662,12 @@ def nest(kids: list[Node | str]) -> list[Node | str]:
             end += 1
         if key[-1] == "whole":
             return end
-        for other in {k for _, ks in runs[at : last + 1] for k in ks if k[-1] == "whole"}:
-            if other in opened:
-                continue
-            inside = [i for i in range(at, last + 1) if other in runs[i][1]]
-            if inside[0] <= end < inside[-1]:
-                end = inside[0] - 1
+        while end >= at:  # a mark ends before what it would cut
+            whole = [ends[k] for k in runs[end][1] if k in ends and k not in opened]
+            cut = [first for first, final in whole if min(final, last) > end]
+            if not cut:
+                break
+            end = max(min(cut), at) - 1
         return end
 
     def rank(key: tuple) -> int:
@@ -2175,7 +2728,7 @@ def shown_number(n: int, kind: str) -> str:
 
 def list_use(styles: Styles, node: Node) -> str:
     """The ``--list`` that holds for a paragraph."""
-    own = dict(node.style).get("--list")
+    own = node.look.get("--list")
     for cls in reversed(node.classes):
         own = own or styles.of("." + cls).get("--list")
     return own or styles.of(node.tag).get("--list", "none")
@@ -2198,7 +2751,7 @@ def level_kind(level: dict[str, str]) -> str:
     return level.get("--kind") or ("decimal" if "%" in level.get("--text", "") else "bullet")
 
 
-def list_numbers(doc: Doc) -> dict[int, list[tuple[tuple, str]]]:
+def list_numbers(doc: Doc) -> dict[int, list[tuple[tuple, tuple]]]:
     """The number of every numbered paragraph, by ``id()`` of its node: the
     pieces of its full number, each with the count that it stands for. The
     last piece is what the paragraph itself shows."""
@@ -2221,18 +2774,24 @@ def list_numbers(doc: Doc) -> dict[int, list[tuple[tuple, str]]]:
             if low and stop != "none" and at <= int(stop):
                 mine.pop(deeper, None)
                 last.pop((name, deeper), None)
-        text, lowest = css_text(level.get("--text", '""')), at
+        text, lowest, shown = css_text(level.get("--text", '""')), at, {}
         for up_to in range(1, 10):
             upper = styles.level(f"{name} {up_to}")
             if f"%{up_to}" in text and upper:
                 kind = "decimal" if "--legal" in level else level_kind(upper)
-                number = mine.get(up_to, int(upper.get("--start", 1)))
-                text = text.replace(f"%{up_to}", shown_number(number, kind))
+                shown[str(up_to)] = mine.get(up_to, int(upper.get("--start", 1))), kind
                 lowest = min(lowest, up_to)
         key = (name, at, *(mine.get(i) for i in range(1, at + 1)))
-        last[name, at] = [*last.get((name, lowest - 1), []), (key, text.rstrip(". "))]
+        last[name, at] = [*last.get((name, lowest - 1), []), (key, (text, shown))]
         out[id(node)] = last[name, at]
     return out
+
+
+def said(piece: tuple[str, dict[str, tuple[int, str]]]) -> str:
+    """The text of one piece of a number."""
+    text, shown = piece
+    made = re.sub("%([1-9])", lambda m: shown_number(*shown[m[1]]) if m[1] in shown else m[0], text)
+    return made.rstrip(". ")
 
 
 def shown_reference(show: str, target: Node, number: list | None, here: list) -> str | None:
@@ -2243,13 +2802,13 @@ def shown_reference(show: str, target: Node, number: list | None, here: list) ->
         return text_of(target)
     if not number or show not in ("", "number-full", "number-here"):
         return None
-    pieces, above = [text for _, text in number], {key for key, _ in here}
+    above = {key for key, _ in here}
     if show == "number-here":
-        return pieces[-1]
+        return said(number[-1][1])
     shared = 0
     while not show and shared < len(number) - 1 and number[shared][0] in above:
         shared += 1
-    return "".join(pieces[shared:])
+    return "".join(said(piece) for _, piece in number[shared:])
 
 
 # ------------------------------------------------------- history, kept parts
@@ -2295,14 +2854,26 @@ def replay(doc: Doc, log: list[dict]) -> list[tuple[str, str, str]]:
             raise ValueError(f"{target} stands elsewhere")
         return lines
 
+    lane, first = Lane(doc), {}
+    batches: dict[str, set[str]] = {}
+    for event in log:
+        if event["kind"] == "resolution":
+            batches.setdefault(event["batch"], set()).add(event["change"])
+            if "proposed" in event:
+                first[event["change"], event["batch"]] = event["proposed"]
     for event in reversed(log):
         where = f"event {event['seq']}: "
         if "doc_hash" in event and doc_hash(state, doc.pictures) != event["doc_hash"]:
             if event["kind"] != "baseline":
                 raise ValueError(where + "the document had another hash")
         action, target = event.get("action"), event.get("target", "")
-        if event.get("decision") not in (None, "accepted") or action is None:
-            continue
+        try:
+            if event["kind"] == "resolution" and action:
+                change = read_change(first[event["change"], event["batch"]])
+                if wrong := misled(change, event, "proposed" in event):
+                    raise ValueError(f"{event['change']}: {wrong}")
+        except ValueError as e:
+            raise ValueError(where + str(e)) from e
         if action == "modify":
             i = index(target)
             part, _, text = state[i]
@@ -2310,7 +2881,7 @@ def replay(doc: Doc, log: list[dict]) -> list[tuple[str, str, str]]:
             if "line" in event:
                 lines, at = text.split("\n"), event["line"] - 1
                 size = len(new.split("\n")) if new is not None else 0
-                if lines[at : at + size] != (new.split("\n") if size else []):
+                if at > len(lines) or lines[at : at + size] != (new.split("\n") if size else []):
                     raise ValueError(where + target)
                 lines[at : at + size] = old.split("\n") if old is not None else []
                 text = "\n".join(lines)
@@ -2326,6 +2897,10 @@ def replay(doc: Doc, log: list[dict]) -> list[tuple[str, str, str]]:
             insert(target, event["before"], event["anchor"])
         elif action == "move":
             insert(target, take(target, event["to"]), event["from"])
+        try:  # the document is now as it was when this was decided
+            lane.before(event, batches.get(event.get("batch", ""), set()), state)
+        except ValueError as e:
+            raise ValueError(where + str(e)) from e
     return state
 
 
@@ -2365,7 +2940,7 @@ def event_error(event: dict) -> str:
     fits = {
         "number": lambda v: type(v) is int and v > 0,
         "text": lambda v: isinstance(v, str),
-        "time": lambda v: isinstance(v, str) and re.fullmatch(TIME, v),
+        "time": lambda v: isinstance(v, str) and is_time(v),
         "hash": lambda v: isinstance(v, str) and re.fullmatch("sha256:[0-9a-f]{64}", v),
         "object": lambda v: isinstance(v, dict),
         "object or text": lambda v: isinstance(v, str if event["kind"] == "upgrade" else dict),
@@ -2374,16 +2949,28 @@ def event_error(event: dict) -> str:
         "any": lambda v: True,
     }
     for name, value in event.items():
-        if not fits[history["fields"][name][0]](value):
+        empty = value == "" and name not in ("before", "after")
+        if empty or not fits[history["fields"][name][0]](value):
             return f"{name}: {str(value)[:40]}"
+    origin = event.get("source") if event["kind"] == "baseline" else None
+    if origin is not None:
+        sound_one = isinstance(origin, dict) and origin.keys() == {"name", "sha256"}
+        if not sound_one or not all(isinstance(v, str) and v for v in origin.values()):
+            return "source"
+        if not re.fullmatch("[0-9a-f]{64}", origin["sha256"]):
+            return "source"
     if "snapshot" in event and not all(isinstance(line, str) for line in event["snapshot"]):
         return "snapshot"
     needs = {"add": {"after", "anchor"}, "delete": {"before", "anchor"}, "move": {"from", "to"}}
     needs["modify"] = set() if {"before", "after"} & event.keys() else {"before"}
     if "line" not in event:
         needs["modify"] = {"before", "after"}
-    if event["kind"] == "baseline" and not {"snapshot", "units"} & event.keys():
-        return "neither snapshot nor units"
+    may = {**needs, "modify": {"before", "after", "line"}}.get(str(event.get("action")), set())
+    holds = {"before", "after", "line", "anchor", "from", "to", "target"} & event.keys()
+    if event["kind"] in ("direct_edit", "resolution") and holds - may - {"target"}:
+        return f"{event.get('action')} with {' '.join(sorted(holds - may))}"
+    if event["kind"] == "baseline" and len({"snapshot", "units"} & event.keys()) != 1:
+        return "one of `snapshot` and `units`"
     if "action" in event:
         if event["action"] not in history["actions"] or "target" not in event:
             return "action"
@@ -2393,7 +2980,7 @@ def event_error(event: dict) -> str:
             place = event[name]
             if place.keys() != {"in", "after"} or place["in"] not in PARTS:
                 return name
-    elif event["kind"] == "direct_edit":
+    elif event["kind"] == "direct_edit" or "target" in event:
         return "action"
     if event.get("origin", "user") not in history["origins"]:
         return "origin"
@@ -2401,17 +2988,250 @@ def event_error(event: dict) -> str:
         return ""
     if event["decision"] not in history["decisions"]:
         return f"decision {event['decision']}"
-    change = f'<aim-change id="{event["change"]}"'
-    if not event.get("proposed", change).startswith(change):
-        return "proposed"
-    if event["decision"] == "accepted" and "action" not in event:
-        found = re.search(r' base="([^"]+)"', event.get("proposed", "").partition(">")[0])
-        starts, both = f'<aim-change id="{found[1] if found else ""}"', event.get("base", {})
-        if both.keys() != {"before", "after"} or not all(
-            str(v).startswith(starts) for v in both.values()
-        ):
-            return "accepted, and neither the document nor its base changes"
+    if event["decision"] == "rejected" and {"action", "base", "tweaked"} & event.keys():
+        return "a rejected change leaves the document as it is"
+    base = event.get("base", {"before": "", "after": ""})
+    if base.keys() != {"before", "after"} or not all(isinstance(v, str) for v in base.values()):
+        return "base"
+    if "base" in event and "action" in event:
+        return "base"
+    if not {"action", "base", "proposed"} & event.keys():
+        return "a decision without `proposed`"
+    if event["decision"] == "accepted" and not {"action", "base"} & event.keys():
+        return "accepted, and neither the document nor its base changes"
     return ""
+
+
+# What a change says about its place. It follows the text, and has no event.
+PLACE = {"base", "in", "of", "to", "after", "on", "end", "n", "pos"}
+# The actions that a kind of change can lead to: on its own block, on the notes
+# that go or come with it, on rules that a new look needs.
+LEADS_TO = {
+    "": {"modify", "add", "delete"},
+    "add": {"add", "modify"},
+    "delete": {"delete", "modify"},
+    "move": {"move", "modify", "add", "delete"},  # the last three into or out of a cell
+    "join": {"modify", "delete", "move"},
+    "split": {"modify", "add", "move"},
+    "format": {"modify"},
+}
+
+
+def read_change(markup: str) -> Node:
+    """A pending change as an event holds it."""
+    try:
+        found = parse(markup)[0].elements()
+    except Broken as e:
+        raise ValueError(f"not a change: {e}") from e
+    if [n.tag for n in found] != ["aim-change"] or inline(found) != markup:
+        raise ValueError(f"not a change: {markup[:60]}")
+    return found[0]
+
+
+def news(change: Node, all_of_it: bool = False) -> str:
+    """What a change says that is new: who, when, why, which kind, and the new
+    words or blocks. Its place and the words it quotes follow the text."""
+    attrs = [a for a in change.attrs if a not in PLACE or all_of_it]
+    head = " ".join(attribute(a, change.attrs[a]) for a in sorted(attrs))
+    kids = change.kids
+    if not change.get("kind"):
+        kids = [k for k in kids if isinstance(k, Node) and k.tag in ("ins", "aside")]
+    elif change.get("kind") == "format":
+        kids = change.elements()
+    return head + inline(kids)
+
+
+def shown(lines: str) -> str | None:
+    """The text of the lines of an event; None when they are only a part."""
+    try:
+        root = parse(lines)[0]
+    except Broken:
+        return None
+    leaves = [n for n in root.walk() if n.tag in (*PARAGRAPHS, "td", "aside", "figure")]
+    return "\n".join(text_of(n) for n in leaves if not holds_blocks(n))
+
+
+def replaced(before: str, after: str, old: str, new: str) -> bool:
+    """Whether ``after`` is ``before`` with one ``old`` replaced by ``new``."""
+    if len(after) - len(before) != len(new) - len(old):
+        return False
+    same = len(os.path.commonprefix([before, after]))
+    end = len(os.path.commonprefix([before[::-1], after[::-1]]))
+    at = before.find(old, max(0, len(before) - len(old) - end))
+    while 0 <= at <= same:
+        if after.startswith(new, at):
+            return True
+        at = before.find(old, at + 1)
+    return False
+
+
+def words_of(change: Node) -> tuple[str, str]:
+    """The text that a change of words quotes, and what it makes of it."""
+    kids = [k for k in change.kids if isinstance(k, str) or k.tag != "aside"]
+    texts = [(k.tag if isinstance(k, Node) else "", text_of(wrap(k))) for k in kids]
+    old = "".join(t for tag, t in texts if tag != "ins")
+    return old, "".join(t for tag, t in texts if tag != "del")
+
+
+def lands_in(change: Node) -> str:
+    """The id that a change names for its place."""
+    return (change.get("of") or change.get("in") or change.get("after")).split(" ")[0]
+
+
+def misled(change: Node, event: dict, first: bool) -> str:
+    """Whether an accepted change can have led to its event; ``tweaked`` says
+    that a person changed what it proposed."""
+    kind, action = change.get("kind"), event["action"]
+    before, after = event.get("before", ""), event.get("after", "")
+    if action not in LEADS_TO.get(kind, set()):
+        return f"{kind or 'a change of words'} does not lead to {action}"
+    if kind == "delete" and event.get("tweaked"):
+        return "a deletion cannot be tweaked"
+    named = lands_in(change)
+    own = event["target"] == named or f' id="{named}"' in before + after
+    if kind == "add" and action == "add":
+        new = {k.get("id"): "\n".join(block_lines(k)) for k in change.elements()}
+        if (new.get(event["target"]) == after) == bool(event.get("tweaked")):
+            return "`tweaked` and the block it adds do not agree"
+    elif first and not own:
+        return f"it is about {named}, the event about {event['target']}"
+    old, new_ones = shown(before), shown(after)
+    if not own or action != "modify" or old is None or new_ones is None:
+        return ""
+    if kind == "" and words_of(change)[0] not in old:
+        return "it quotes other words"
+    if kind == "" and replaced(old, new_ones, *words_of(change)) == bool(event.get("tweaked")):
+        return "`tweaked` and the words it proposes do not agree"
+    if kind == "format" and old != new_ones:
+        return "a format change with other words"
+    if kind == "format" and change.get("of") == event["target"]:
+        block, style = parse(after)[0].elements()[0], change.get("as")
+        plain_tag = style in (*PARAGRAPHS, "none")
+        looks = [*([] if plain_tag or not style else [style]), *change.classes]
+        same = [block.classes, block.get("style"), block.get("dir"), block.get("data-look")]
+        asked = [looks, change.get("style"), change.get("dir"), change.get("data-look")]
+        as_asked = same == asked and (style not in PARAGRAPHS or block.tag == style)
+        if as_asked == bool(event.get("tweaked")):
+            return "`tweaked` and the look it proposes do not agree"
+    return ""
+
+
+def landed(change: Node, event: dict, state: list[tuple[str, str, str]]) -> bool:
+    """Whether new or moved blocks stand where the change says: behind
+    ``after`` with its notes and the figures at it. ``state`` is that before."""
+    if event.get("action") not in ("add", "move") or change.get("in") or event.get("tweaked"):
+        return True
+    place, name = event["anchor" if event["action"] == "add" else "to"], change.get("after")
+    order = [u[1] for u in state if u[1] != event["target"]]
+    if not name or name not in order:
+        return bool(name) or change.get("kind") not in ("add", "move") or place["after"] is None
+    if change.get("kind") not in ("add", "move"):
+        return True
+    if place["after"] not in order[order.index(name) :]:
+        return False
+    texts = {u[1]: u[2] for u in state}
+    between = order[order.index(name) + 1 : order.index(place["after"]) + 1]
+    return all(texts[k].startswith(("<aside", "<figure")) for k in between)
+
+
+def results(text: str, change: Node) -> list[str]:
+    """What a change of words can make of a text that holds its block."""
+    old, new = words_of(change)
+    starts = [m.start() for m in re.finditer(f"(?={re.escape(old)})", text)][:50] if old else [0]
+    return [text[:at] + new + text[at + len(old) :] for at in starts]
+
+
+def into_the_base(change: Node, both: dict[str, Node], text: str | None, tweaked: bool) -> str:
+    """Whether a change that was accepted into its base made ``after`` of
+    ``before``. ``text`` is that of the block of the base."""
+    before, after = both["before"], both["after"]
+    if before.attrs != after.attrs or before.get("id") != change.get("base"):
+        return "the base has other attributes"
+    if before.get("kind") == "add":
+        pairs = list(zip(before.elements(), after.elements(), strict=False))
+        other = [(a, b) for a, b in pairs if inline([a]) != inline([b])]
+        if change.get("kind") or change.get("in").split(" ")[0] == before.get("id"):
+            return ""
+        if len(before.elements()) != len(after.elements()) or len(other) != 1:
+            return "the base has other blocks"
+        old, new = (shown(inline([n])) or "" for n in other[0])
+        fits = lands_in(change) == other[0][0].get("id")
+        as_asked = replaced(old, new, *words_of(change))
+        return "" if fits and as_asked != tweaked else "the base reads otherwise"
+    if change.get("kind") or before.get("kind"):
+        return ""
+    if lands_in(change) != lands_in(before) or text is None:
+        return f"it is about {lands_in(change)}, the base about {lands_in(before)}"
+    if words_of(before)[0] != words_of(after)[0]:
+        return "the base quotes other words"
+    pairs = [(a, b) for a in results(text, before) for b in results(text, after)]
+    if any(replaced(a, b, *words_of(change)) for a, b in pairs) == tweaked:
+        return "the base does not read as this change makes it"
+    return ""
+
+
+class Lane:
+    """The pending changes, followed backwards through the history."""
+
+    def __init__(self, doc: Doc):
+        entries = [n for n in doc.entries("aim-changes") if n.tag == "aim-change"]
+        self.now = {n.get("id"): n for n in entries}
+        self.moved: set[str] = set()  # those whose place may have followed the text
+        self.undone: set[str] = set()  # targets that a later event has put back
+
+    def same(self, a: Node, b: Node) -> bool:
+        exact = a.get("id") not in self.moved
+        return inline([a]) == inline([b]) if exact else news(a) == news(b)
+
+    def before(self, event: dict, batch: set[str], state: list[tuple[str, str, str]]) -> None:
+        """Take one event back; ValueError when it does not fit."""
+        if event.get("origin") == "undo":
+            self.undone.add(event["target"])
+        if "action" in event:
+            self.moved |= self.now.keys()
+        if event["kind"] == "resolution" and "proposed" in event:
+            self.settle(event, batch, state)
+
+    def settle(self, event: dict, batch: set[str], state: list[tuple[str, str, str]]) -> None:
+        change, name = read_change(event["proposed"]), event["change"]
+        kind, at = change.get("kind"), change.attrs.get("at")
+        if change.get("id") != name or ("kind" in change.attrs and kind not in LEADS_TO):
+            raise ValueError(f"`proposed` is not {name}")
+        if at is not None and not is_time(at):
+            raise ValueError(f"{name}: at={at!r}")
+        place = lands_in(change)
+        inside = f' id="{place}"'
+        holds = next((u for u in state if u[1] == place), None) if place else None
+        holds = holds or next((u for u in state if place and inside in u[2]), None)
+        if place and holds is None and kind != "format":
+            if not any(inside in inline([n]) for n in self.now.values()):
+                raise ValueError(f"{name} is about {place}, which was not there")
+        if not landed(change, event, state):
+            raise ValueError(f"{name} landed elsewhere than behind {change.get('after') or '-'}")
+        base, again = change.get("base"), self.now.get(name)
+        if again is not None and not self.same(again, change):
+            raise ValueError(f"{name} is another one later")
+        if again is not None and "action" in event and event["target"] not in self.undone:
+            raise ValueError(f"{name} is accepted and still pending")
+        if "action" in event and base:
+            raise ValueError(f"{name} went into the document before its base {base}")
+        if "base" in event:
+            both = {k: read_change(v) for k, v in event["base"].items()}
+            text = shown(holds[2]) if holds else None
+            if wrong := into_the_base(change, both, text, "tweaked" in event):
+                raise ValueError(wrong)
+            later = self.now.get(base)
+            if later is None:
+                raise ValueError(f"{base} is neither pending nor settled later")
+            back = again is not None and self.same(later, both["before"])  # undone since
+            if not back and not self.same(later, both["after"]):
+                raise ValueError(f"{base} reads otherwise later")
+            self.now[base] = both["before"]
+            self.moved.discard(base)
+        elif base and base not in self.now and base not in batch:
+            raise ValueError(f"the base {base} was not pending")
+        self.now[name] = change
+        self.moved.discard(name)
 
 
 def read_source(data: bytes) -> dict:
@@ -2537,7 +3357,8 @@ def fixed_rules(doc: Doc) -> str:
     if any(n.tag in ("td", "aside") and holds_blocks(n) for n in nodes):
         out.append(":where(td,aside):has(>p,>h1,>h2,>h3,>table){white-space:normal}")
     if any(n.tag in (*PARAGRAPHS, "td") and not n.kids for n in nodes):
-        out.append(f':where({",".join([*blocks, "td"])}):empty::after{{content:"\\200b"}}')
+        empty = ",".join([*blocks, "td"])
+        out.append(f":where({empty}):empty::after{{content:{css_string(chr(0x200B))}}}")
 
     def when(needed: bool, rules: str) -> None:
         if needed:
@@ -2564,7 +3385,7 @@ def fixed_rules(doc: Doc) -> str:
             f"a.{kind}:empty{{counter-increment:{kind}}}"
             f"a.{kind}:empty::after{{content:counter({kind}{style});font-size:65%;"
             f"vertical-align:super;line-height:0}}aside{own}{{counter-increment:{kind}t}}"
-            f'aside{own}::before{{content:counter({kind}t{style}) "\\a0"}}'
+            f"aside{own}::before{{content:counter({kind}t{style}) {css_string(NBSP)}}}"
         )
     when(bool(counted), f"body{{counter-reset:{' '.join(counted)}}}")
     if "aside" in tags:
@@ -2599,7 +3420,7 @@ def fixed_rules(doc: Doc) -> str:
         out.append(f"{','.join(entries)}{{display:block;margin:0 0 6pt}}")
         heads = ",".join(f"{t}::before" for t in entries)
         out.append(f"{heads}{{display:block;{small}}}")
-        end = '" \\2013  " var(--who) ", " attr(at)'
+        end = '" \u2013  " var(--who) ", " attr(at)'
         if "aim-change" in entries:
             where = 'attr(kind) " " attr(in) attr(of) " " attr(after)'
             out.append(
@@ -2609,7 +3430,7 @@ def fixed_rules(doc: Doc) -> str:
                 "ins{color:#1a6b2f}del{color:#a11}"
             )
         if "aim-comment" in entries:
-            quote = '" \\201c" attr(on) "\\201d"'
+            quote = '" \u201c" attr(on) "\u201d"'
             out.append(
                 f"aim-comment::before{{content:attr(in) attr(of) {end}}}"
                 f"aim-comment[on]::before{{content:attr(in) attr(of) {quote} {end}}}"
@@ -2620,7 +3441,8 @@ def fixed_rules(doc: Doc) -> str:
         authors = {n.get("by") for n in nodes if n.tag in entries}
         for n in doc.entries("aim-people"):
             if n.get("id") in authors:
-                out.append(f"[by={n.get('id')}]{{--who:{css_string(n.get('name'))}}}")
+                name = css_string(n.get("name"))
+                out.append(f"[by={css_name(n.get('id'))}]{{--who:{name}}}")
         inner = f":is({','.join(b for b in beside if b[0] != '#')}) :is({','.join(blocks)})"
         if any(n.tag in PARAGRAPHS and up_tags(n) & set(entries) for n in nodes):
             out.append(f"{inner}::before{{content:none!important}}")
@@ -2742,7 +3564,7 @@ def number_rules(doc: Doc, sheet: Sheet, rank: float, select: str, use: str, str
     if level.get("--follow") == "space":
         text.append('" "')
     elif "--follow" not in level and not hang.startswith("-"):
-        text.append(r'"\9"')
+        text.append(css_string("\t"))
     if "--follow" not in level and hang.startswith("-"):
         look += ["display:inline-block", "text-indent:0", f"min-width:{hang[1:]}"]
     body = ";".join(["content:" + (" ".join(text) or "none"), *look])
@@ -2786,6 +3608,7 @@ def engine_css(doc: Doc) -> str:
         sort = styles.sort_of(s)
         if s.removeprefix(".") not in (tags if sort == "p" else classes):
             continue
+        s = css_select(s)
         d = styles.of(s)
         rank = {"p": PLAIN if s == "p" else HEADS, "look": LOOKS}.get(sort, STYLES)
         element = s if sort == "p" else styles.element(s[1:])
@@ -2820,12 +3643,13 @@ def engine_css(doc: Doc) -> str:
             sheet.add(PLAIN, select, f"{plain(note)};line-height:{height_of(note)}".strip(";"))
     table_rules(doc, sheet, base["p"])
     for n in {(n.tag, n.get("class"), n.get("style")): n for n in nodes}.values():
-        if "--" in n.get("style") and n.tag != "aim-change":
+        if any(k[:2] == "--" for k in n.look) and n.tag != "aim-change":
             one_off(doc, sheet, n, base)
     for n in doc.main.elements():
         if n.tag == "hr":
             name = n.classes[1] if len(n.classes) > 1 else "auto"
-            sheet.add(REST + n.line / 1e9, f"#{n.get('id')}~*", f"page:{name}")
+            here = f"#{css_name(n.get('id'))}~*"
+            sheet.add(REST + n.line / 1e9, here, f"page:{css_name(name)}")
     return fixed_rules(doc) + "".join(out) + sheet.text()
 
 
@@ -2834,11 +3658,7 @@ INDENTS = ("padding-left", "padding-right", "text-indent")
 
 def one_off(doc: Doc, sheet: Sheet, n: Node, base: dict[str, dict[str, str]]) -> None:
     """The ``style`` attribute of an element."""
-    style = n.get("style")
-    d = dict(split_declarations(style))
-    quote = "'" if '"' in style else '"'
-    select = n.tag + "".join(f".{c}" for c in n.classes)
-    select += f"[style={quote}{style}{quote}]".replace("\\", "\\\\")
+    d, select = n.look, one(n)
     under = dict(base.get(n.tag, {}))
     for c in n.classes:
         under.update(doc.styles.of("." + c))
@@ -2869,23 +3689,51 @@ def fallback(font: str) -> str:
     serif = font.strip('"') in ("Times New Roman", "Cambria", "Georgia", "Garamond")
     mono = font.strip('"') in ("Courier New", "Consolas")
     twin = {"Calibri": "Carlito,", "Cambria": "Caladea,"}.get(font, "")
-    return f"{font},{twin}" + (
+    return f"{css_font(font)},{twin}" + (
         "Georgia,serif" if serif else "monospace" if mono else "Arial,sans-serif"
     )
 
 
 def css_text(value: str) -> str:
-    """The text a quoted value of the style block stands for."""
-    return re.sub(r"\\(3c |.)", lambda m: "<" if m[1] == "3c " else m[1], value[1:-1])
+    """The text that a string in CSS stands for."""
+    return re.sub(
+        r"\\(?:([0-9a-f]{1,6}) |(.))",
+        lambda m: chr(int(m[1], 16)) if m[1] else m[2],
+        value[1:-1],
+    )
 
 
 def css_string(text: str) -> str:
+    """The one way in which text gets into the rules for browsers: a string in
+    which nothing can end the string, the rule or the style element."""
     text = text.replace("\\", "\\\\").replace('"', '\\"').replace("<", "\\3c ")
-    return '"' + text.replace("\n", "\\a ") + '"'
+    return '"' + NOT_IN_CSS.sub(lambda m: f"\\{ord(m[0]):x} ", text) + '"'
+
+
+def css_name(name: str) -> str:
+    """The one way in which a name gets into them: as it is, or not at all."""
+    if not NAME.fullmatch(name):
+        raise ValueError(f"not a name: {name[:40]!r}")
+    return name
+
+
+def css_select(selector: str) -> str:
+    """The selector of a rule of the styles."""
+    return selector if selector in PARAGRAPHS else "." + css_name(selector[1:])
+
+
+def css_font(value: str) -> str:
+    return css_string(css_text(value)) if value[:1] == '"' else value
+
+
+def one(n: Node) -> str:
+    """Selector for elements with the tag, the classes and the style of this one."""
+    classes = "".join("." + css_name(c) for c in n.classes)
+    return f"{n.tag}{classes}[style={css_string(n.get('style'))}]"
 
 
 def counter(name: str) -> str:
-    return "n-" + name.replace("/", "_")
+    return "n-" + "_".join(map(css_name, name.split("/")))
 
 
 def plain(d: dict[str, str]) -> str:
@@ -2921,12 +3769,13 @@ def table_rules(doc: Doc, sheet: Sheet, normal: dict[str, str]) -> None:
     for t in tables:
         for c in t.classes:
             if c in known:
-                parts = {p.head: dict(p.decls) for p in known[c].inner}
-                found.setdefault(f"table.{c}", ([], parts))[0].append(t)
+                parts = {p.head: p.good for p in known[c].inner}
+                found.setdefault(f"table.{css_name(c)}", ([], parts))[0].append(t)
     for t in tables:
-        own = {k: v for k, v in t.style if k.startswith(CELL_LINES)}
+        own = {k: v for k, v in t.look.items() if k.startswith(CELL_LINES)}
         if own:
-            found.setdefault(f'table[style="{t.get("style")}"]', ([], {"all": own}))[0].append(t)
+            select = f"table[style={css_string(t.get('style'))}]"
+            found.setdefault(select, ([], {"all": own}))[0].append(t)
     rank = [CELLS + 0.0]
 
     def add(select: str, body: str, strong: bool = False) -> None:
@@ -3012,12 +3861,11 @@ def part_rules(add, looks: str, tables: list[Node], part: str, parts: dict, norm
             for t in tables
             if t.get("id")
             and any(
-                {"rowspan", "colspan"} & c.attrs.keys() or "--before" in c.get("style")
-                for c in t.walk()
+                {"rowspan", "colspan"} & c.attrs.keys() or "--before" in c.look for c in t.walk()
             )
         ]
         by_place = [s for t in merged for s in merged_cells(t, part)]
-        looks += "".join(f":not(#{t.get('id')})" for t in merged)
+        looks += "".join(f":not(#{css_name(t.get('id'))})" for t in merged)
 
     def cells(rows: list[tuple[str, str]], cols: list[tuple[str, str]], after: str = "") -> str:
         found = [f"{looks}{a}{b}{row}>{col}{after}" for a, row in rows for b, col in cols]
@@ -3092,13 +3940,15 @@ def merged_cells(t: Node, part: str) -> list[str]:
     places, _, columns = grid(t)
     rows, names = rows_of(t), []
     for (y, x), cell in places.items():
-        wide = int(cell.get("colspan") or 1)
+        wide = cell.number("colspan")
         if (part == "first-column" and x == 1) or (part == "last-column" and x + wide > columns):
             row = rows[y - 1]
             holder = "thead" if row.up and row.up.tag == "thead" else "tbody"
             at = [r for r in rows if r.up is row.up].index(row) + 1
             nth = row.elements().index(cell) + 1
-            names.append(f"#{t.get('id')}>{holder}>tr:nth-child({at})>td:nth-child({nth})")
+            names.append(
+                f"#{css_name(t.get('id'))}>{holder}>tr:nth-child({at})>td:nth-child({nth})"
+            )
     return names
 
 
@@ -3191,6 +4041,7 @@ def spec_tables() -> str:
             ],
         ),
     )
+    spelled = {**r["attributes"], **r["control_attributes"]}
     part(
         "Attributes",
         table(
@@ -3202,6 +4053,11 @@ def spec_tables() -> str:
             ["Attribute", "Value", "Meaning"],
             [[f"`{k}`", a["value"], a["meaning"]] for k, a in r["control_attributes"].items()],
         ),
+        "**Patterns.** The whole value fits. On `svg` in the text `width` and `height` are a "
+        "`<size>` of A.5, on the `svg` of the pictures `0`. Dates and times are days that exist.",
+        "```text\n"
+        + "\n".join(f"{k}: {a['pattern']}" for k, a in spelled.items() if a.get("pattern"))
+        + "\n```",
     )
     orders = r["attribute_order"]
     part(
@@ -3332,14 +4188,25 @@ def spec_tables() -> str:
             [[f"`{k}`", a, b] for k, (a, b) in r["controls"].items()],
         ),
     )
+    beside, rows = r["together"], []
+    for tag, kind, needs, may in beside["rows"]:
+        name = kind if kind[:1] in ("(", "") else f"`{kind}`"
+        word, holds = r["change_kinds"].get(kind, ("", ""))
+        rows.append([tag, [name, word, ticks(needs), ticks(may), holds]])
+    always = {tag: ticks(names) for tag, names in beside["always"].items()}
     part(
         "Kinds of change and range",
+        "What an entry names decides what else it may have; the first row whose **Needs** are "
+        "there holds (`P020`, `R008`). Every `aim-change` may have " + always["aim-change"] + ".",
         table(
-            ["`kind` of a change", "In Word", "Attributes", "Content"],
-            [
-                [k if k[0] == "(" else f"`{k}`", a, b, c]
-                for k, (a, b, c) in r["change_kinds"].items()
-            ],
+            ["`kind` of a change", "In Word", "Needs", "May have", "Content"],
+            [row for tag, row in rows if tag == "aim-change"],
+        ),
+        "Every `aim-comment` has " + always["aim-comment"] + ", every `aim-range` "
+        f"{always['aim-range']} and what its kind needs:",
+        table(
+            ["Element", "Needs", "May have"],
+            [[f"`{tag}`", row[2], row[3]] for tag, row in rows if tag != "aim-change"],
         ),
         table(
             ["`kind` of a range", "In Word", "Needs"],
@@ -3408,6 +4275,29 @@ def spec_tables() -> str:
         "Rules that ended with 0.5",
         "Their codes are not used again.",
         table(["Code", "Why"], [[k, v] for k, v in r["retired_rules"].items()]),
+    )
+    e = r["engine"]
+    part(
+        "Selectors in the rules for browsers",
+        "The rules of section 15 are read back against this list (`X006`), whatever made "
+        "them. Before that, a selector with commas is taken apart, and `:where(a,b)::before` "
+        "is read as `a::before` and `b::before`. Each one fits a pattern as a whole and sets "
+        "only the properties named under it. A `<name>` in a pattern stands for the pattern at "
+        "the end.",
+        "```text\n"
+        + "\n".join(f"{what}\n  {form}\n  sets: {sets}" for what, form, sets in e["forms"])
+        + "\n\n"
+        + "\n".join(f"<{k}>: {v}" for k, v in e["names"].items())
+        + "\n```",
+        "Around the rules stand at most `@media screen` and `@media print`, and "
+        "`@counter-style aim-a` and `aim-A` with the 26 letters. Functions are "
+        + ticks(sorted(SAID))
+        + ". Strings stand in `content`, `font`, `font-family` and `--who` only; those of "
+        "`content` are texts of the lists of this document or one of these: "
+        + ", ".join(f"`{json.dumps(w)}`" for w in e["words"] if w)
+        + "; those of `--who` are names from `aim-people`. `display:none` is for the parts "
+        "that are not seen, in print for what stands beside the text, and where a style of the "
+        "document says it.",
     )
     return "\n\n".join(out)
 
