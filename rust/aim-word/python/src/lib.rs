@@ -36,8 +36,9 @@ impl Styles {
     }
 
     /// `(aim, ledger)`: a block of Word XML as a `.aim` block with this id.
-    fn block(&self, xml: &str, id: &str) -> PyResult<(String, String)> {
-        let (aim, report) = self.0.block(xml, id).map_err(refused)?;
+    #[pyo3(signature = (xml, id, *, check=true))]
+    fn block(&self, xml: &str, id: &str, check: bool) -> PyResult<(String, String)> {
+        let (aim, report) = self.0.block_with_check(xml, id, check).map_err(refused)?;
         Ok((aim, report.json()))
     }
 }

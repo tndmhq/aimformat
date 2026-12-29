@@ -15,8 +15,11 @@ export async function load(source) {
   // Every call takes its arguments out of the memory and leaves two results there.
   function call(name, ...values) {
     const rooms = values.map((value) => {
+      if (typeof value === "number") return [value];
       const data = typeof value === "string" ? utf8.encode(value) : value;
+      if (data.length > 256 * 1024 * 1024) throw new Error("WASM_LIMIT: input exceeds 256 MiB");
       const at = wasm.room(data.length);
+      if (at === 0) throw new Error("WASM_LIMIT: input buffer was refused");
       new Uint8Array(wasm.memory.buffer, at, data.length).set(data);
       return [at, data.length];
     });
@@ -38,6 +41,7 @@ export async function load(source) {
     setSheet: (styles) => void call("set_sheet", styles),
     blockToWord: (aim) => words(call("block_to_word", aim)),
     setStyles: (styles, theme = "") => void call("set_styles", styles, theme),
-    blockToAim: (xml, id) => words(call("block_to_aim", xml, id)),
+    blockToAim: (xml, id, { check = true } = {}) =>
+      words(call("block_to_aim", xml, id, Number(check))),
   };
 }

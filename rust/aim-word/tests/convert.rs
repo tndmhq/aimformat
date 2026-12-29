@@ -163,21 +163,153 @@ fn what_is_not_known_is_listed() {
 #[test]
 fn damaged_files_are_refused() {
     let refused = |bytes: &[u8]| import(bytes).err().unwrap().0;
-    assert_eq!(refused(b""), "not a ZIP package, or a damaged one");
+    assert_eq!(refused(b""), "ZIP_DIRECTORY: not a ZIP package, or a damaged one");
     assert_eq!(
         refused(b"PK\x05\x06\0\0\0\0\xff\xff\xff\xff\0\0\0\0\0\0\0\0\0\0"),
-        "not a ZIP package, or a damaged one"
+        "ZIP_DIRECTORY: not a ZIP package, or a damaged one"
     );
     assert!(refused(b"\xd0\xcf\x11\xe0 and more").contains(".doc"));
     let deep =
         |n: usize| "<w:tbl><w:tr><w:tc>".repeat(n) + "<w:p/>" + &"</w:tc></w:tr></w:tbl>".repeat(n);
     let styles = Styles::new(STYLES, None).unwrap();
-    assert!(styles.block(&deep(50), "k2ma").is_ok());
-    assert_eq!(styles.block(&deep(100_000), "k2ma").err().unwrap().0, "elements nested too deeply");
+    assert!(styles.block_with_check(&deep(50), "k2ma", false).is_ok());
+    assert_eq!(
+        styles.block(&deep(100_000), "k2ma").err().unwrap().0,
+        "XML_DEPTH: elements nested too deeply"
+    );
     let sheet = Sheet::new("").unwrap();
     for wrong in ["<p", "<p>", "</p>", "<p id=a>", "a & b", "<!-- a -->", "&#0;"] {
         assert!(sheet.block(wrong).is_err(), "{wrong}");
     }
     assert!(sheet.block(&"<b>".repeat(100_000)).is_err());
     assert!(Sheet::new("p{color:#000000").is_err());
+}
+
+#[test]
+fn unsafe_style_references_are_refused_or_listed() {
+    let sheet =
+        r#".injected{--based-on:Normal"/><w:rPr><w:vanish/></w:rPr><w:basedOn w:val="Normal}"#;
+    if let Ok(sheet) = Sheet::new(sheet) {
+        let (_, left) = sheet.block("<p class=\"injected\">x</p>").unwrap();
+        assert!(!left.is_empty());
+    }
+}
+
+#[test]
+fn unsupported_selector_is_refused_or_listed() {
+    if let Ok(sheet) = Sheet::new("é{color:#000000}") {
+        let (_, left) = sheet.block("<p>x</p>").unwrap();
+        assert!(!left.is_empty());
+    }
+}
+
+#[test]
+fn inherited_style_toggles_cancel() {
+    let sheet = STYLES.replace(
+        "</w:styles>",
+        r#"<w:style w:type="character" w:styleId="B"><w:name w:val="B"/><w:basedOn w:val="S"/><w:rPr><w:b/></w:rPr></w:style></w:styles>"#,
+    );
+    let (text, _) = Styles::new(&sheet, None)
+        .unwrap()
+        .block(r#"<w:p><w:r><w:rPr><w:rStyle w:val="B"/></w:rPr><w:t>x</w:t></w:r></w:p>"#, "k2ma")
+        .unwrap();
+    assert!(!text.contains("<b>"), "{text}");
+}
+
+#[test]
+fn unsupported_text_is_refused_or_listed() {
+    let result = Styles::new(STYLES, None)
+        .unwrap()
+        .block("<w:p><w:r><w:t>A&#x85;B</w:t></w:r></w:p>", "k2ma");
+    if let Ok((_, report)) = result {
+        assert_eq!(report.lost_text, 1);
+        assert!(report.json().contains("U+0085"));
+    }
+}
+
+#[test]
+fn export_lists_head_and_paragraph_data() {
+    let (_, left) = aim_word::export(
+        r#"<html><head><title>T</title><meta name="author" content="Ada"></head><body><main><p lang="fr">bonjour</p></main></body></html>"#,
+    )
+    .unwrap();
+    assert!(left.contains("author"), "{left}");
+    assert!(left.contains("lang"), "{left}");
+}
+
+#[test]
+fn block_reports_stylesheet_losses() {
+    let (_, left) = Sheet::new("p{text-align:center}").unwrap().block("<p>x</p>").unwrap();
+    assert!(left.contains_key("rule text-align"), "{left:?}");
+}
+
+#[test]
+fn cell_look_width_beats_grid_width() {
+    let (xml, _) = Sheet::new(".wide{--look:1;width:20pt}")
+        .unwrap()
+        .block(r#"<table><colgroup><col style="width:10pt"></colgroup><tr><td class="wide">x</td></tr></table>"#)
+        .unwrap();
+    assert!(xml.contains(r#"<w:tcW w:w="400" w:type="dxa"/>"#), "{xml}");
+}
+
+#[test]
+fn every_attribute_has_its_own_outcome() {
+    let unknown: String = (0..31).map(|i| format!(" w:a{i}=\"1\"")).collect();
+    let (_, report) = aim(&format!(
+        "<w:p><w:r><w:rPr><w:sz{unknown} w:val=\"22\"/></w:rPr><w:t>x</w:t></w:r></w:p>"
+    ));
+    for i in 0..31 {
+        assert!(report.contains(&format!("\"w:sz@a{i}\"")), "{report}");
+    }
+}
+
+#[test]
+fn export_refuses_unplaced_text_and_extra_roots() {
+    for input in [
+        "<html><head></head><body><main>lost<p>x</p></main></body></html>",
+        "<html><head></head><body><main><p>x</p></main></body></html><p>lost</p>",
+        "<!discard me><html><head></head><body><main><p>x</p></main></body></html>",
+    ] {
+        assert!(aim_word::export(input).is_err(), "{input}");
+    }
+}
+
+#[test]
+fn text_beside_cell_blocks_is_listed() {
+    let (_, left) = Sheet::new("")
+        .unwrap()
+        .block("<table><colgroup><col></colgroup><tr><td>lost<p>kept</p></td></tr></table>")
+        .unwrap();
+    assert_eq!(left.get("text in <td>"), Some(&4));
+}
+
+#[test]
+fn foreign_border_elements_stay_listed() {
+    let (_, report) = Styles::new(STYLES, None).unwrap().block(
+        "<w:tbl xmlns:x=\"urn:foreign\"><w:tblPr><w:tblBorders><x:top x:val=\"single\"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w=\"400\"/></w:tblGrid><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>", "k2ma"
+    ).unwrap();
+    assert!(report.json().contains("x:top"));
+}
+
+#[test]
+fn properties_on_the_wrong_target_are_listed() {
+    let sheet = Sheet::new(".wide{--look:1;width:20pt}").unwrap();
+    for block in ["<p class=\"wide\">x</p>", "<p><span class=\"wide\">x</span></p>"] {
+        let (_, left) = sheet.block(block).unwrap();
+        assert!(left.keys().any(|key| key.contains("width")));
+    }
+    let (_, left) = sheet.block("<table><colgroup><col></colgroup><tr><td style=\"font-weight:bold\"><p>x</p></td></tr></table>").unwrap();
+    assert!(left.keys().any(|key| key.contains("font-weight")));
+}
+
+#[test]
+fn invalid_enumerations_are_listed_and_do_not_override_valid_values() {
+    let (xml, left) = Sheet::new("").unwrap().block("<table style=\"table-layout:fixed;table-layout:unknown\"><colgroup><col></colgroup><tr><td>x</td></tr></table>").unwrap();
+    assert!(xml.contains("<w:tblLayout w:type=\"fixed\"/>"));
+    assert!(left.keys().any(|key| key.contains("table-layout")));
+    let (_, report) = Styles::new(STYLES, None)
+        .unwrap()
+        .block("<w:p><w:r><w:br w:type=\"unknown\"/></w:r></w:p>", "k2ma")
+        .unwrap();
+    assert!(report.json().contains("w:br@type"));
 }

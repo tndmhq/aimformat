@@ -27,7 +27,7 @@ publish.workspace = true
 
 [dependencies]
 miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"] }
-roxmltree = { version = "=0.21.3", default-features = false, features = ["std"] }
+roxmltree = { version = "=0.21.3", default-features = false, features = ["std", "positions"] }
 
 [lints]
 workspace = true

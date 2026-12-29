@@ -4,6 +4,7 @@ use std::{borrow::Cow, fmt::Write};
 
 /// How deep elements may stand in each other, here and in Word XML.
 pub const DEEPEST: usize = 200;
+pub const MOST_SOURCE: usize = 256 << 20;
 const VOID: [&str; 4] = ["br", "col", "hr", "meta"];
 
 // ---------------------------------------------------------------- writing
@@ -74,21 +75,44 @@ pub fn family(name: &str) -> Cow<'_, str> {
     }
 }
 
-pub fn unquote(value: &str) -> String {
-    match value.strip_prefix('"').and_then(|v| v.strip_suffix('"')) {
-        Some(inner) => {
-            let less = inner.replace("\\3c ", "<");
-            let (mut out, mut escaped) = (String::new(), false);
-            for c in less.chars() {
-                escaped = !escaped && c == '\\';
-                if !escaped {
-                    out.push(c);
-                }
-            }
-            out
-        }
-        None => value.to_owned(),
+pub fn css_text(value: &str) -> Option<String> {
+    if value.len() > 4096 {
+        return None;
     }
+    let mut inner = match value.strip_prefix('"') {
+        Some(quoted) => quoted.strip_suffix('"')?,
+        None => {
+            return (class_name(value)
+                || value.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-'))
+            .then(|| value.to_owned());
+        }
+    };
+    let mut out = String::new();
+    while let Some(c) = inner.chars().next() {
+        inner = &inner[c.len_utf8()..];
+        match c {
+            '\\' if inner.starts_with("3c ") => {
+                out.push('<');
+                inner = &inner[3..];
+            }
+            '\\' if inner.starts_with(['"', '\\']) => {
+                out.push(char::from(inner.as_bytes()[0]));
+                inner = &inner[1..];
+            }
+            '\\' | '"' | '<' | '\t' | '\n' => return None,
+            c if forbidden(c) || !xml_char(c) => return None,
+            c => out.push(c),
+        }
+    }
+    Some(out)
+}
+
+pub fn class_name(value: &str) -> bool {
+    value.starts_with(char::is_alphabetic) && value.chars().all(|c| c.is_alphanumeric() || c == '-')
+}
+
+fn xml_char(c: char) -> bool {
+    !matches!(c, '\u{fffe}' | '\u{ffff}')
 }
 
 /// Text as Word XML has it, in an element or an attribute.
@@ -115,14 +139,14 @@ impl std::fmt::Display for Xml<'_> {
 
 // ---------------------------------------------------------------- reading
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Element<'a> {
     pub tag: &'a str,
     pub attributes: Vec<(&'a str, Cow<'a, str>)>,
     pub kids: Vec<Kid<'a>>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Kid<'a> {
     Text(Cow<'a, str>),
     Element(Element<'a>),
@@ -151,24 +175,52 @@ impl<'a> Element<'a> {
 
 /// The elements of a file or a piece of one, without its doctype.
 pub fn parse(source: &str) -> Result<Element<'_>> {
+    if source.len() > MOST_SOURCE {
+        return fail("AIM_LIMIT: input exceeds the file limit");
+    }
+    if let Some(c) = source.chars().find(|&c| forbidden(c) || !xml_char(c)) {
+        return fail(format!("AIM_CHARACTER: U+{:04X}", c as u32));
+    }
     let mut open = vec![Element { tag: "", attributes: vec![], kids: vec![] }];
     let mut at = 0;
     while let Some(rest) = source.get(at..).filter(|r| !r.is_empty()) {
-        let Some(top) = open.last_mut() else { return fail("an end tag too many") };
+        let Some(top) = open.last_mut() else { return fail("AIM_PARSE: an end tag too many") };
         if !rest.starts_with('<') {
             let end = rest.find('<').unwrap_or(rest.len());
-            top.kids.push(Kid::Text(unescape(&rest[..end])?));
+            let text = unescape(&rest[..end])?;
+            if matches!(
+                top.tag,
+                "" | "html"
+                    | "head"
+                    | "body"
+                    | "main"
+                    | "table"
+                    | "tr"
+                    | "thead"
+                    | "tbody"
+                    | "tfoot"
+                    | "colgroup"
+            ) && !text.trim().is_empty()
+            {
+                return fail(format!("AIM_TEXT: text outside a text container <{}>", top.tag));
+            }
+            top.kids.push(Kid::Text(text));
             at += end;
         } else if rest.starts_with("<!--") {
-            return fail("a comment, which the format does not have");
+            return fail("AIM_PARSE: a comment, which the format does not have");
         } else if rest.starts_with("<!") {
-            at += rest.find('>').map_or(rest.len(), |e| e + 1);
+            if at != 0 || !rest.starts_with("<!doctype html>") {
+                return fail("AIM_DECLARATION: only the initial HTML doctype is allowed");
+            }
+            at += "<!doctype html>".len();
         } else if let Some(name) = rest.strip_prefix("</") {
-            let Some(end) = name.find('>') else { return fail("an end tag that does not end") };
+            let Some(end) = name.find('>') else {
+                return fail("AIM_PARSE: an end tag that does not end");
+            };
             let done = open.pop().filter(|e| e.tag == &name[..end]);
             match (done, open.last_mut()) {
                 (Some(done), Some(above)) => above.kids.push(Kid::Element(done)),
-                _ => return fail(format!("</{}> closes nothing", &name[..end])),
+                _ => return fail(format!("AIM_PARSE: </{}> closes nothing", &name[..end])),
             }
             at += end + 3;
         } else {
@@ -177,7 +229,7 @@ pub fn parse(source: &str) -> Result<Element<'_>> {
             if matches!(element.tag, "style" | "script") {
                 let close = format!("</{}>", element.tag);
                 let Some(end) = source[at..].find(&close) else {
-                    return fail(format!("<{}> does not end", element.tag));
+                    return fail(format!("AIM_PARSE: <{}> does not end", element.tag));
                 };
                 element.kids.push(Kid::Text(source[at..at + end].into()));
                 at += end + close.len();
@@ -185,7 +237,7 @@ pub fn parse(source: &str) -> Result<Element<'_>> {
             } else if closed || VOID.contains(&element.tag) {
                 top.kids.push(Kid::Element(element));
             } else if open.len() > DEEPEST {
-                return fail("elements nested too deeply");
+                return fail("AIM_PARSE: elements nested too deeply");
             } else {
                 open.push(element);
             }
@@ -193,8 +245,8 @@ pub fn parse(source: &str) -> Result<Element<'_>> {
     }
     match (open.pop(), open.last()) {
         (Some(root), None) => Ok(root),
-        (Some(inner), _) => fail(format!("<{}> does not end", inner.tag)),
-        _ => fail("an end tag too many"),
+        (Some(inner), _) => fail(format!("AIM_PARSE: <{}> does not end", inner.tag)),
+        _ => fail("AIM_PARSE: an end tag too many"),
     }
 }
 
@@ -207,7 +259,7 @@ fn tag(rest: &str) -> Result<(Element<'_>, usize, bool)> {
     let mut at = word(1, b" \t\n/>");
     let mut element = Element { tag: &rest[1..at], attributes: vec![], kids: vec![] };
     if element.tag.is_empty() {
-        return fail("a `<` that begins no tag");
+        return fail("AIM_PARSE: a `<` that begins no tag");
     }
     loop {
         match bytes.get(at) {
@@ -215,7 +267,7 @@ fn tag(rest: &str) -> Result<(Element<'_>, usize, bool)> {
             Some(b'>') => return Ok((element, at + 1, false)),
             Some(b'/') if bytes.get(at + 1) == Some(&b'>') => return Ok((element, at + 2, true)),
             Some(b'/' | b'"' | b'\'' | b'=') | None => {
-                return fail(format!("<{}> has a broken tag", element.tag));
+                return fail(format!("AIM_PARSE: <{}> has a broken tag", element.tag));
             }
             Some(_) => {
                 let end = word(at, b" \t\n/>=");
@@ -223,13 +275,18 @@ fn tag(rest: &str) -> Result<(Element<'_>, usize, bool)> {
                 at = end;
                 if bytes.get(at) == Some(&b'=') {
                     let quote = bytes.get(at + 1).filter(|q| matches!(q, b'"' | b'\''));
-                    let Some(quote) = quote else { return fail(format!("{name} has no quotes")) };
+                    let Some(quote) = quote else {
+                        return fail(format!("AIM_PARSE: {name} has no quotes"));
+                    };
                     let end = word(at + 2, &[*quote]);
                     if end == bytes.len() {
-                        return fail(format!("{name} does not end"));
+                        return fail(format!("AIM_PARSE: {name} does not end"));
                     }
                     value = unescape(&rest[at + 2..end])?;
                     at = end + 1;
+                }
+                if element.attributes.iter().any(|(key, _)| *key == name) {
+                    return fail(format!("AIM_ATTRIBUTE: duplicate {name} on <{}>", element.tag));
                 }
                 element.attributes.push((name, value));
             }
@@ -244,7 +301,7 @@ fn unescape(text: &str) -> Result<Cow<'_, str>> {
     let mut parts = text.split('&');
     let mut out = String::from(parts.next().unwrap_or_default());
     for part in parts {
-        let Some((name, rest)) = part.split_once(';') else { return fail("a bare `&`") };
+        let Some((name, rest)) = part.split_once(';') else { return fail("AIM_PARSE: a bare `&`") };
         let code = name.strip_prefix('#').map(|n| match n.strip_prefix('x') {
             Some(digits) => u32::from_str_radix(digits, 16),
             None => n.parse(),
@@ -256,10 +313,10 @@ fn unescape(text: &str) -> Result<Cow<'_, str>> {
             ("quot", _) => Some('"'),
             ("nbsp", _) => Some('\u{a0}'),
             ("shy", _) => Some('\u{ad}'),
-            (_, Some(Ok(n))) => char::from_u32(n).filter(|c| !forbidden(*c)),
+            (_, Some(Ok(n))) => char::from_u32(n).filter(|c| !forbidden(*c) && xml_char(*c)),
             _ => None,
         };
-        let Some(c) = c else { return fail(format!("&{name}; is not known")) };
+        let Some(c) = c else { return fail(format!("AIM_PARSE: &{name}; is not known")) };
         out.push(c);
         out.push_str(rest);
     }
@@ -283,7 +340,9 @@ pub fn declarations(text: &str) -> Vec<(&str, &str)> {
     let (mut out, mut rest) = (Vec::new(), text);
     while !rest.is_empty() {
         let end = outside(rest, b";").unwrap_or(rest.len());
-        if let Some((name, value)) = rest[..end].split_once(':') {
+        let declaration = rest[..end].trim();
+        if !declaration.is_empty() {
+            let (name, value) = declaration.split_once(':').unwrap_or((declaration, ""));
             out.push((name.trim(), value.trim()));
         }
         rest = rest.get(end + 1..).unwrap_or_default();
@@ -295,11 +354,13 @@ pub fn declarations(text: &str) -> Vec<(&str, &str)> {
 pub fn rules(text: &str) -> Result<Vec<(&str, &str)>> {
     let (mut out, mut rest) = (Vec::new(), text.trim());
     while !rest.is_empty() {
-        let Some(open) = outside(rest, b"{") else { return fail("styles: a rule without `{`") };
+        let Some(open) = outside(rest, b"{") else {
+            return fail("AIM_PARSE: styles: a rule without `{`");
+        };
         let (mut depth, mut end) = (1, open + 1);
         while depth > 0 {
             let Some(next) = outside(&rest[end..], b"{}") else {
-                return fail("styles: a rule that does not end");
+                return fail("AIM_PARSE: styles: a rule that does not end");
             };
             depth = if rest.as_bytes()[end + next] == b'{' { depth + 1 } else { depth - 1 };
             end += next + 1;

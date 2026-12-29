@@ -14,6 +14,9 @@ thread_local! {
 /// Room for `length` bytes, which the next call takes back.
 #[unsafe(no_mangle)]
 pub extern "C" fn room(length: usize) -> *mut u8 {
+    if length > 256 << 20 {
+        return std::ptr::null_mut();
+    }
     Box::into_raw(vec![0u8; length].into_boxed_slice()).cast()
 }
 
@@ -26,9 +29,10 @@ unsafe fn taken(at: *mut u8, length: usize) -> Vec<u8> {
 
 /// # Safety
 /// As [`taken`].
-unsafe fn text(at: *mut u8, length: usize) -> String {
+unsafe fn text(at: *mut u8, length: usize) -> Result<String, aim_word::Error> {
     // SAFETY: the promise of this function.
-    String::from_utf8_lossy(&unsafe { taken(at, length) }).into_owned()
+    String::from_utf8(unsafe { taken(at, length) })
+        .map_err(|_| aim_word::Error("AIM_UTF8: invalid UTF-8 input".into()))
 }
 
 fn leave<E: std::fmt::Display>(result: Result<(Vec<u8>, String), E>) -> u32 {
@@ -64,7 +68,7 @@ pub unsafe extern "C" fn import_docx(at: *mut u8, length: usize) -> u32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn export_docx(at: *mut u8, length: usize) -> u32 {
     let source = unsafe { text(at, length) };
-    leave(aim_word::export(&source))
+    leave(source.and_then(|source| aim_word::export(&source)))
 }
 
 /// Sets the styles for `block_to_word`.
@@ -74,7 +78,7 @@ pub unsafe extern "C" fn export_docx(at: *mut u8, length: usize) -> u32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn set_sheet(at: *mut u8, length: usize) -> u32 {
     let styles = unsafe { text(at, length) };
-    leave(aim_word::Sheet::new(&styles).map(|sheet| {
+    leave(styles.and_then(|styles| aim_word::Sheet::new(&styles)).map(|sheet| {
         SHEET.set(sheet);
         Default::default()
     }))
@@ -85,7 +89,7 @@ pub unsafe extern "C" fn set_sheet(at: *mut u8, length: usize) -> u32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn block_to_word(at: *mut u8, length: usize) -> u32 {
     let source = unsafe { text(at, length) };
-    let made = SHEET.with_borrow(|s| s.block(&source));
+    let made = source.and_then(|source| SHEET.with_borrow(|s| s.block(&source)));
     leave(made.map(|(xml, left)| (xml.into_bytes(), aim_word::listed(&left))))
 }
 
@@ -96,8 +100,11 @@ pub unsafe extern "C" fn block_to_word(at: *mut u8, length: usize) -> u32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn set_styles(at: *mut u8, length: usize, to: *mut u8, most: usize) -> u32 {
     let (styles, theme) = unsafe { (text(at, length), text(to, most)) };
-    let theme = Some(&*theme).filter(|t| !t.is_empty());
-    leave(aim_word::Styles::new(&styles, theme).map(|styles| {
+    let made = styles.and_then(|styles| {
+        let theme = theme?;
+        aim_word::Styles::new(&styles, Some(&*theme).filter(|t| !t.is_empty()))
+    });
+    leave(made.map(|styles| {
         STYLES.set(styles);
         Default::default()
     }))
@@ -106,8 +113,32 @@ pub unsafe extern "C" fn set_styles(at: *mut u8, length: usize, to: *mut u8, mos
 /// # Safety
 /// As [`import_docx`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn block_to_aim(at: *mut u8, length: usize, id: *mut u8, most: usize) -> u32 {
+pub unsafe extern "C" fn block_to_aim(
+    at: *mut u8,
+    length: usize,
+    id: *mut u8,
+    most: usize,
+    check: u32,
+) -> u32 {
     let (xml, id) = unsafe { (text(at, length), text(id, most)) };
-    let made = STYLES.with_borrow(|s| s.block(&xml, &id));
+    let made = xml.and_then(|xml| {
+        let id = id?;
+        STYLES.with_borrow(|s| s.block_with_check(&xml, &id, check != 0))
+    });
     leave(made.map(|(aim, report)| (aim.into_bytes(), report.json())))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn malformed_utf8_is_refused_without_replacement() {
+        let at = super::room(1);
+        // SAFETY: room returned one byte, used by export exactly once.
+        let status = unsafe {
+            at.write(0xff);
+            super::export_docx(at, 1)
+        };
+        assert_eq!(status, 1);
+        super::RESULTS.with_borrow(|r| assert!(r[0].starts_with(b"AIM_UTF8:")));
+    }
 }

@@ -26,7 +26,8 @@ THROUGH = (
     "bdo",
 )
 KINDS = ("single", "dotted", "dashed", "double")
-OFF = ("0", "false", "off", "none")
+OFF = ("0", "false", "off")
+TOGGLES = ("b", "i", "bCs", "iCs", "caps", "smallCaps", "strike", "dstrike", "outline", "shadow", "emboss", "imprint", "vanish", "specVanish")
 
 
 def val(e, name="val"):
@@ -71,7 +72,7 @@ class File:
         out = {}
         for e in properties if properties is not None else ():
             tag = e.tag.removeprefix(W)
-            if tag in ("b", "i"):
+            if tag in TOGGLES:
                 out[tag] = val(e) not in OFF
             elif tag == "sz" and val(e).isdigit():
                 out[tag] = int(val(e))
@@ -102,7 +103,11 @@ class File:
     def styled(self, style, kind):
         out = {}
         for s in self.chain(style, kind):
-            out |= self.said(s.find(W + "rPr"))
+            for key, val in self.said(s.find(W + "rPr")).items():
+                if key not in TOGGLES:
+                    out[key] = val
+                elif val:
+                    out[key] = not out.get(key, False)
         return out
 
     def letters(self, p):
@@ -124,9 +129,11 @@ class File:
                 "rFonts": "Times New Roman",
             }
             look |= self.defaults | paragraph | character
-            for toggle in ("b", "i"):  # ECMA-376, part 1, 17.7.3
-                look[toggle] = self.defaults.get(toggle) or (
-                    paragraph.get(toggle, False) != character.get(toggle, False)
+            for toggle in TOGGLES:  # ECMA-376, part 1, 17.7.3
+                look[toggle] = (
+                    self.defaults.get(toggle, False)
+                    ^ paragraph.get(toggle, False)
+                    ^ character.get(toggle, False)
                 )
             look |= self.said(properties)
             for e in members(r):
@@ -145,7 +152,7 @@ class File:
                     text = {"tab": "\t", "noBreakHyphen": "\u2011", "softHyphen": "\xad"}.get(
                         tag, ""
                     )
-                out += [(c, tuple(look.items())) for c in text if not "\x7f" <= c <= "\x9f"]
+                out += [(c, tuple(sorted(look.items()))) for c in text if not "\x7f" <= c <= "\x9f"]
         return out
 
     def lines(self, e, sides):
@@ -172,6 +179,8 @@ class File:
         yield "columns", tuple(grid)
         for y, row in enumerate(r for r in members(t) if r.tag == W + "tr"):
             x = int(val(row.find(f"{W}trPr/{W}gridBefore")) or 0)
+            after = int(val(row.find(f"{W}trPr/{W}gridAfter")) or 0)
+            yield "row", (y, x, after)
             for cell in (c for c in members(row) if c.tag == W + "tc"):
                 p = cell.find(W + "tcPr")
                 p = p if p is not None else ElementTree.Element("none")
@@ -187,6 +196,7 @@ class File:
                     if width in (None, "0") or round(float(width)) == sum(grid[x : x + span])
                     else width
                 )
+                yield "occupancy", (y, x, span, state)
                 if state != "continue":
                     lines = tuple(sorted(self.lines(p.find(W + "tcBorders"), four).items()))
                     yield "cell", (y, x, span, fill, width, lines)
@@ -202,7 +212,8 @@ class File:
 
 
 def looks(path):
-    return list(File(path).flow(File(path).body))
+    document = File(path)
+    return list(document.flow(document.body))
 
 
 def difference(a, b):

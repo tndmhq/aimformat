@@ -7,6 +7,7 @@
 """
 
 import base64
+import io
 import hashlib
 import json
 import os
@@ -14,6 +15,7 @@ import re
 import string
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import aimformat_word
@@ -40,22 +42,35 @@ def files(tmp_path_factory):
     return sorted(folder.glob("*.docx")) + (sorted(Path(more).glob("*.docx")) if more else [])
 
 
-def without_ids(aim: str) -> str:
-    """Ids are drawn from the bytes of the Word file, and an export writes other bytes."""
-    return re.sub(r'^(<\w+ id=")\w{4}"', r'\1"', aim, flags=re.M)
+def parts(data: bytes) -> dict[str, bytes]:
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        return {name: archive.read(name) for name in archive.namelist()}
 
 
-def test_there_and_back(files, tmp_path):
+def test_there_and_back(files):
     for file in files:
-        aim, ledger = aimformat_word.import_docx(file.read_bytes())
+        original = file.read_bytes()
+        aim, ledger = aimformat_word.import_docx(original)
         assert not v06.Check(aim).errors(), file.name
         assert json.loads(ledger)["balances"], file.name
         docx, left = aimformat_word.export_docx(aim)
         assert json.loads(left) == {"listed": {}}, file.name
-        back = tmp_path / file.name
-        back.write_bytes(docx)
-        assert not looks.difference(file, back), file.name
-        assert without_ids(aimformat_word.import_docx(docx)[0]) == without_ids(aim), file.name
+        assert parts(docx) == parts(original), file.name
+
+
+def test_edit_keeps_the_neighbour():
+    first = "<w:p><w:r><w:t>one word here</w:t></w:r></w:p>"
+    second = "<w:p><w:r><w:t>one word here</w:t></w:r></w:p>"
+    original = samples.docx(first + second)
+    aim, _ = aimformat_word.import_docx(original)
+    changed = aim.replace("one word here", "one edit here", 1)
+    edited, left = aimformat_word.export_docx(changed)
+    assert json.loads(left) == {"listed": {}}
+    expected = parts(original)
+    expected["word/document.xml"] = expected["word/document.xml"].replace(
+        b"one word here", b"one edit here", 1
+    )
+    assert parts(edited) == expected
 
 
 def test_ids_come_from_the_file(files):
@@ -87,8 +102,7 @@ def test_the_parent_of_a_style_survives():
     for sheet, parent in ((styles, ""), (samples.STYLES, "--based-on:none;")):
         aim, _ = aimformat_word.import_docx(samples.docx(samples.body("paragraph"), sheet))
         assert f".defined-term{{--on:text;{parent}font-weight" in aim
-        again, _ = aimformat_word.import_docx(aimformat_word.export_docx(aim)[0])
-        assert without_ids(again) == without_ids(aim)
+        assert parts(aimformat_word.export_docx(aim)[0]) == parts(samples.docx(samples.body("paragraph"), sheet))
 
 
 def test_a_file_without_styles(tmp_path):
@@ -108,7 +122,7 @@ def test_the_same_bytes_in_a_browser(files):
         assert (there["aim"], there["ledger"]) == (aim, ledger), file.name
         assert (base64.b64decode(there["docx"]), there["left"]) == (docx, left), file.name
         styles, main = re.search(
-            r'"styles">\n(.*?)</style>.*?<main>\n(.*)\n</main>', aim, re.S
+            r'"styles">\n(.*?)</style>.*?<main>\n(.*?)\n</main>', aim, re.S
         ).groups()
         assert there["xml"] == aimformat_word.Sheet(styles).block(main)[0], file.name
 

@@ -1,4 +1,5 @@
 //! `.aim` to Word XML: one block, or a whole file in a package of its own.
+use crate::xml::{Buffer, Output};
 use crate::{
     Result, aim,
     aim::{Element, Kid, Xml},
@@ -6,7 +7,9 @@ use crate::{
     ledger::quoted,
     look::{Look, hex, points},
     package::pack,
+    source,
     table::Borders,
+    tables::{NOTE, POLICY},
     word::name_for,
 };
 use std::{
@@ -41,6 +44,14 @@ struct Class {
     place: usize,
 }
 
+#[derive(Default, Debug)]
+struct TableStyle {
+    name: Option<String>,
+    parent: Option<String>,
+    borders: Borders,
+    run: Look,
+}
+
 #[derive(Default, Debug, Clone)]
 struct CellLook {
     borders: Borders,
@@ -53,7 +64,7 @@ struct CellLook {
 pub struct Sheet {
     elements: BTreeMap<String, Look>, // p, h1 to h6, as far as there are rules
     classes: HashMap<String, Class>,
-    tables: BTreeMap<String, (Option<String>, Option<String>, Borders)>, // name, parent
+    tables: BTreeMap<String, TableStyle>,
     left: Left,
 }
 
@@ -61,14 +72,50 @@ fn count(left: &mut Left, what: String) {
     *left.entry(what).or_default() += 1;
 }
 
+fn attributes(e: &Element, carried: &[&str], left: &mut Left) {
+    for (name, _) in &e.attributes {
+        if !carried.contains(name) {
+            count(left, format!("<{}> {name}", e.tag));
+        }
+    }
+}
+
+fn unrepresented(e: &Element, left: &mut Left) {
+    count(left, format!("<{}>", e.tag));
+    attributes(e, &[], left);
+    for (property, _) in e.declarations() {
+        count(left, format!("<{}> {property}", e.tag));
+    }
+    for kid in e.elements() {
+        unrepresented(kid, left);
+    }
+}
+
 impl CellLook {
+    fn list_on_text(&self, class: &str, left: &mut Left) {
+        for (property, present) in [
+            ("width", self.width.is_some()),
+            ("background", self.shade.is_some()),
+            ("border", self.borders != Borders::default()),
+        ] {
+            if present {
+                count(left, format!("class {class} {property} on text"));
+            }
+        }
+    }
+
     fn set(&mut self, name: &str, value: &str) -> bool {
         match name {
             "background" => {
-                self.shade =
-                    value.strip_prefix('#').filter(|v| hex(v).is_some()).map(str::to_owned);
+                let Some(colour) = value.strip_prefix('#').filter(|v| hex(v).is_some()) else {
+                    return false;
+                };
+                self.shade = Some(colour.to_owned());
             }
-            "width" => self.width = width(value),
+            "width" => {
+                let Some(parsed) = width(value) else { return false };
+                self.width = Some(parsed);
+            }
             _ => return self.borders.set(name, value),
         }
         true
@@ -77,26 +124,42 @@ impl CellLook {
 
 fn width(value: &str) -> Option<String> {
     if let Some(percent) = value.strip_suffix('%') {
-        let fiftieths = (percent.parse::<f64>().ok()? * 50.0).round();
+        let scaled = percent.parse::<f64>().ok()? * 50.0;
+        if !(0.0..=50_000.0).contains(&scaled) || (scaled - scaled.round()).abs() > 1e-8 {
+            return None;
+        }
+        let fiftieths = scaled.round() as u32;
         return Some(format!("w:w=\"{fiftieths}\" w:type=\"pct\""));
     }
-    points(value).map(|w| format!("w:w=\"{w}\" w:type=\"dxa\""))
+    points(value).filter(|&w| w >= 0).map(|w| format!("w:w=\"{w}\" w:type=\"dxa\""))
 }
 
 impl Sheet {
     /// From the text of `<style id="styles">`.
     pub fn new(styles: &str) -> Result<Self> {
+        if styles.len() > 16 << 20 {
+            return fail("AIM_STYLE_LIMIT: stylesheet exceeds the size limit");
+        }
         let mut out = Self::default();
         for (place, (head, body)) in aim::rules(styles)?.into_iter().enumerate() {
             if let Some(name) = head.strip_prefix("@table ") {
+                if !aim::class_name(name) {
+                    return fail(format!("AIM_SELECTOR: {name}"));
+                }
                 let entry = out.tables.entry(name.to_owned()).or_default();
                 for (part, body) in aim::rules(body)? {
                     for (property, value) in aim::declarations(body) {
-                        if part == "all" && property == "--name" {
-                            entry.0 = Some(aim::unquote(value));
-                        } else if part == "all" && property == "--based-on" {
-                            entry.1 = Some(value.to_owned());
-                        } else if part != "all" || !entry.2.set(property, value) {
+                        if part == "all" && property == "--name" && aim::css_text(value).is_some() {
+                            entry.name = aim::css_text(value);
+                        } else if part == "all"
+                            && property == "--based-on"
+                            && aim::class_name(value)
+                        {
+                            entry.parent = Some(value.to_owned());
+                        } else if part != "all"
+                            || !entry.run.set(property, value)
+                                && !entry.borders.set(property, value)
+                        {
                             count(&mut out.left, format!("@table {part}{{{property}}}"));
                         }
                     }
@@ -104,10 +167,23 @@ impl Sheet {
             } else if head == "main" || head.starts_with('@') {
                 let kind = head.split(' ').next().unwrap_or_default();
                 count(&mut out.left, kind.to_owned());
+                for (property, _) in aim::declarations(body) {
+                    count(&mut out.left, format!("{kind} {property}"));
+                }
             } else {
                 for selector in head.split(',').map(str::trim) {
+                    if !matches!(selector, "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6")
+                        && !selector.strip_prefix('.').is_some_and(aim::class_name)
+                    {
+                        return fail(format!("AIM_SELECTOR: {selector}"));
+                    }
                     out.rule(selector, body, place);
                 }
+            }
+        }
+        for (name, class) in &out.classes {
+            if class.kind != Kind::Look {
+                class.cell.list_on_text(name, &mut out.left);
             }
         }
         let initial = Look::initial();
@@ -136,11 +212,13 @@ impl Sheet {
         class.place = place;
         for (property, value) in aim::declarations(body) {
             match property {
-                "--name" => class.name = Some(aim::unquote(value)),
-                "--on" => class.kind = Kind::Character,
-                "--look" => class.kind = Kind::Look,
-                "--based-on" => class.based = Some(value.to_owned()),
-                "--outline" => class.outline = value.parse().ok(),
+                "--name" if aim::css_text(value).is_some() => class.name = aim::css_text(value),
+                "--on" if value == "text" => class.kind = Kind::Character,
+                "--look" if value == "1" => class.kind = Kind::Look,
+                "--based-on" if aim::class_name(value) => class.based = Some(value.to_owned()),
+                "--outline" if matches!(value.parse::<u8>(), Ok(1..=9)) => {
+                    class.outline = value.parse().ok()
+                }
                 _ if class.own.set(property, value) || class.cell.set(property, value) => {}
                 _ => count(&mut self.left, format!("rule {property}")),
             }
@@ -153,30 +231,45 @@ impl Sheet {
 
     /// The lines of one `.aim` block as Word XML. This is what an editor asks for at every key.
     pub fn block(&self, source: &str) -> Result<(String, Left)> {
-        let (mut out, mut left) = (String::with_capacity(source.len() * 3), Left::new());
         let root = aim::parse(source)?;
+        let (mut out, mut left) = (Buffer::default(), self.left.clone());
         for e in root.elements() {
             self.flow(e, &mut out, &mut left);
         }
-        Ok((out, left))
+        Ok((out.finish()?, left))
     }
 
-    fn flow(&self, e: &Element, out: &mut String, left: &mut Left) {
+    pub(crate) fn element_xml(&self, e: &Element) -> Result<String> {
+        let mut out = Buffer::default();
+        let mut left = self.left.clone();
+        self.flow(e, &mut out, &mut left);
+        if !left.is_empty() {
+            return fail(format!("SOURCE_UNSUPPORTED_EDIT: {}", listed(&left)));
+        }
+        out.finish()
+    }
+
+    fn flow(&self, e: &Element, out: &mut Buffer, left: &mut Left) {
         match e.tag {
-            "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => self.paragraph(e, out, left),
+            "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => self.paragraph(e, None, out, left),
             "table" => self.table(e, out, left),
-            tag => count(left, format!("<{tag}>")),
+            _ => unrepresented(e, left),
         }
     }
 
     // -------------------------------------------------------------- text
 
-    fn paragraph(&self, e: &Element, out: &mut String, left: &mut Left) {
+    fn paragraph(&self, e: &Element, table: Option<&Look>, out: &mut Buffer, left: &mut Left) {
+        attributes(e, &["id", "class", "style"], left);
         let (mut style, mut over) = (None, Look::default());
         for class in e.get("class").unwrap_or_default().split(' ').filter(|c| !c.is_empty()) {
             match self.classes.get(class) {
-                Some(c) if c.kind == Kind::Look => over = over.under(&c.own),
-                Some(c) => style = Some((class, c)),
+                Some(c) if c.kind == Kind::Look => {
+                    c.cell.list_on_text(class, left);
+                    over = over.under(&c.own);
+                }
+                Some(c) if c.kind == Kind::Paragraph => style = Some((class, c)),
+                Some(_) => count(left, format!("class {class}")),
                 None => count(left, format!("class {class}")),
             }
         }
@@ -186,14 +279,25 @@ impl Sheet {
             }
         }
         out.push_str("<w:p>");
+        let mut properties = String::new();
         match style {
-            Some((id, _)) => drop(write!(out, "<w:pPr><w:pStyle w:val=\"{id}\"/></w:pPr>")),
+            Some((id, _)) => {
+                let _ = write!(properties, "<w:pStyle w:val=\"{}\"/>", Xml(id));
+            }
             None if e.tag != "p" => {
-                let _ = write!(out, "<w:pPr><w:pStyle w:val=\"Heading{}\"/></w:pPr>", &e.tag[1..]);
+                let _ = write!(properties, "<w:pStyle w:val=\"Heading{}\"/>", &e.tag[1..]);
             }
             None => {}
         }
-        let look = style.map_or_else(|| self.plain(e.tag), |s| s.1.full.clone());
+        over.word(None, &mut properties);
+        if !properties.is_empty() {
+            let _ = write!(out, "<w:pPr>{properties}</w:pPr>");
+        }
+        let mut look = style.map_or_else(|| self.plain(e.tag), |s| s.1.full.clone());
+        if let Some(table) = table {
+            let p = self.plain("p");
+            look = p.under(table).under(&look.without(&p));
+        }
         self.inline(&e.kids, &look, &over, None, out, left);
         out.push_str("</w:p>");
     }
@@ -205,7 +309,7 @@ impl Sheet {
         paragraph: &Look,
         over: &Look,
         style: Option<(&str, &Class)>,
-        out: &mut String,
+        out: &mut Buffer,
         left: &mut Left,
     ) {
         let mut start = None; // `<w:r>` with its properties, once somebody needs it
@@ -222,6 +326,13 @@ impl Sheet {
             let (mut over, mut style) = (over.clone(), style);
             match e.tag {
                 "br" => {
+                    attributes(e, &["class"], left);
+                    if let Some(class) = e
+                        .get("class")
+                        .filter(|class| !matches!(*class, "page" | "column" | "clear"))
+                    {
+                        count(left, format!("<br> class {class}"));
+                    }
                     out.push_str(start.get_or_insert_with(|| run(paragraph, &over, style)));
                     out.push_str(match e.get("class") {
                         Some("page") => "<w:br w:type=\"page\"/></w:r>",
@@ -242,7 +353,8 @@ impl Sheet {
                     "class" => {
                         for class in value.split(' ') {
                             match self.classes.get(class) {
-                                Some(c) => {
+                                Some(c) if c.kind != Kind::Paragraph => {
+                                    c.cell.list_on_text(class, left);
                                     over = over.under(&c.own);
                                     if c.kind == Kind::Character {
                                         style = self
@@ -251,7 +363,7 @@ impl Sheet {
                                             .map(|(k, c)| (&**k, c));
                                     }
                                 }
-                                None => count(left, format!("class {class}")),
+                                _ => count(left, format!("class {class}")),
                             }
                         }
                     }
@@ -271,11 +383,12 @@ impl Sheet {
 
     // -------------------------------------------------------------- tables
 
-    fn table(&self, table: &Element, out: &mut String, left: &mut Left) {
+    fn table(&self, table: &Element, out: &mut Buffer, left: &mut Left) {
         let (mut own, mut fixed) = (CellLook::default(), false);
         for (name, value) in table.declarations() {
             match (name, value) {
-                ("table-layout", _) => fixed = value == "fixed",
+                ("table-layout", "fixed") => fixed = true,
+                ("table-layout", "auto") => fixed = false,
                 ("background", _) => count(left, "<table> background".into()),
                 _ if own.set(name, value) => {}
                 _ => count(left, format!("<table> {name}")),
@@ -287,9 +400,10 @@ impl Sheet {
             }
         }
         out.push_str("<w:tbl><w:tblPr>");
+        let table_style = table.get("class").and_then(|class| self.tables.get(class));
         match table.get("class") {
-            Some(class) if self.tables.contains_key(class) => {
-                let _ = write!(out, "<w:tblStyle w:val=\"{class}\"/>");
+            Some(class) if table_style.is_some() => {
+                let _ = write!(out, "<w:tblStyle w:val=\"{}\"/>", Xml(class));
             }
             Some(class) => count(left, format!("class {class}")),
             None => {}
@@ -305,18 +419,30 @@ impl Sheet {
         for part in table.elements() {
             match part.tag {
                 "colgroup" => {
+                    attributes(part, &[], left);
                     for column in part.elements() {
-                        let said =
-                            column.declarations().iter().find(|d| d.0 == "width").map(|d| d.1);
-                        widths.push(said.and_then(points).unwrap_or(0));
+                        if column.tag != "col" {
+                            unrepresented(column, left);
+                            continue;
+                        }
+                        attributes(column, &["style"], left);
+                        let mut size = 0;
+                        for (property, value) in column.declarations() {
+                            match (property, points(value)) {
+                                ("width", Some(w)) if w >= 0 => size = w,
+                                _ => count(left, format!("<col> {property}")),
+                            }
+                        }
+                        widths.push(size);
                     }
                 }
                 "tr" => rows.push(part),
                 "thead" => {
                     count(left, "<thead>".into());
+                    attributes(part, &[], left);
                     rows.extend(part.elements());
                 }
-                tag => count(left, format!("<{tag}>")),
+                _ => unrepresented(part, left),
             }
         }
         for w in &widths {
@@ -326,7 +452,7 @@ impl Sheet {
         // merged cells that reach down: first column, columns, rows still to cover, properties
         let mut down: Vec<(usize, usize, usize, String)> = Vec::new();
         for row in rows {
-            self.row(row, &widths, &mut down, out, left);
+            self.row(row, &widths, &mut down, table_style.map(|s| &s.run), out, left);
         }
         out.push_str("</w:tbl>");
     }
@@ -336,17 +462,25 @@ impl Sheet {
         row: &Element,
         widths: &[i64],
         down: &mut Vec<(usize, usize, usize, String)>,
-        out: &mut String,
+        table: Option<&Look>,
+        out: &mut Buffer,
         left: &mut Left,
     ) {
+        if row.tag != "tr" {
+            unrepresented(row, left);
+            return;
+        }
+        attributes(row, &["style"], left);
         let (mut x, mut properties) = (0, String::new());
         for (name, value) in row.declarations() {
             match (name, value.parse::<usize>()) {
-                ("--before", Ok(n)) => {
+                ("--before", Ok(n @ 0..=63)) => {
                     x = n;
                     let _ = write!(properties, "<w:gridBefore w:val=\"{n}\"/>");
                 }
-                ("--after", Ok(n)) => drop(write!(properties, "<w:gridAfter w:val=\"{n}\"/>")),
+                ("--after", Ok(n @ 0..=63)) => {
+                    let _ = write!(properties, "<w:gridAfter w:val=\"{n}\"/>");
+                }
                 _ => count(left, format!("<tr> {name}")),
             }
         }
@@ -355,7 +489,7 @@ impl Sheet {
             let _ = write!(out, "<w:trPr>{properties}</w:trPr>");
         }
         let mut next = Vec::new();
-        let mut cover = |x: &mut usize, out: &mut String, next: &mut Vec<_>| {
+        let mut cover = |x: &mut usize, out: &mut Buffer, next: &mut Vec<_>| {
             while let Some(i) = down.iter().position(|d| d.0 == *x) {
                 let (at, span, rows, properties) = down.swap_remove(i);
                 let _ = write!(out, "<w:tc><w:tcPr>{properties}</w:tcPr><w:p/></w:tc>");
@@ -366,6 +500,21 @@ impl Sheet {
             }
         };
         for cell in row.elements() {
+            if cell.tag != "td" {
+                unrepresented(cell, left);
+                continue;
+            }
+            attributes(cell, &["id", "class", "style", "colspan", "rowspan"], left);
+            for name in ["colspan", "rowspan"] {
+                if cell.get(name).is_some()
+                    && !matches!(
+                        cell.get(name).and_then(|v| v.parse::<usize>().ok()),
+                        Some(1..=1000)
+                    )
+                {
+                    count(left, format!("<td> {name}"));
+                }
+            }
             cover(&mut x, out, &mut next);
             let (span, tall) = (cell.number("colspan"), cell.number("rowspan"));
             let sum = widths.iter().skip(x).take(span).sum::<i64>();
@@ -377,6 +526,7 @@ impl Sheet {
                         over = over.under(&c.own);
                         own.borders = own.borders.under(&c.cell.borders);
                         own.shade = c.cell.shade.clone().or(own.shade);
+                        own.width = c.cell.width.clone().or(own.width);
                     }
                     None => count(left, format!("class {class}")),
                 }
@@ -408,7 +558,7 @@ impl Sheet {
             if tall > 1 {
                 next.push((x, span, tall - 1, properties("<w:vMerge/>")));
             }
-            self.content(cell, &over, out, left);
+            self.content(cell, &over, table, out, left);
             out.push_str("</w:tc>");
             x += span;
         }
@@ -418,33 +568,59 @@ impl Sheet {
     }
 
     /// What a cell holds: blocks, or the text of one plain paragraph.
-    fn content(&self, cell: &Element, over: &Look, out: &mut String, left: &mut Left) {
+    fn content(
+        &self,
+        cell: &Element,
+        over: &Look,
+        table: Option<&Look>,
+        out: &mut Buffer,
+        left: &mut Left,
+    ) {
         let block =
             |e: &&Element| matches!(e.tag.as_bytes(), b"p" | b"table" | [b'h', b'1'..=b'6']);
         if cell.elements().any(|e| block(&e)) {
-            cell.elements().for_each(|e| self.flow(e, out, left));
+            let mut declarations = Vec::new();
+            over.css(None, &mut declarations);
+            for declaration in declarations {
+                count(left, format!("<td> with blocks {declaration}"));
+            }
+            for kid in &cell.kids {
+                if let Kid::Text(text) = kid
+                    && !text.trim().is_empty()
+                {
+                    *left.entry("text in <td>".into()).or_default() += text.chars().count();
+                }
+            }
+            cell.elements().for_each(|e| {
+                if matches!(e.tag, "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6") {
+                    self.paragraph(e, table, out, left);
+                } else {
+                    self.flow(e, out, left);
+                }
+            });
             if cell.elements().last().is_some_and(|e| e.tag == "table") {
                 out.push_str("<w:p/>"); // Word wants a paragraph at the end of a cell
             }
         } else {
             out.push_str("<w:p>");
-            self.inline(&cell.kids, &self.plain("p"), over, None, out, left);
+            let plain = self.plain("p");
+            let look = table.map_or_else(|| plain.clone(), |table| plain.under(table));
+            self.inline(&cell.kids, &look, over, None, out, left);
             out.push_str("</w:p>");
         }
     }
 
     // -------------------------------------------------------------- styles.xml
 
-    fn styles(&self) -> String {
+    pub(crate) fn styles(&self) -> Result<String> {
         let normal = self.plain("p");
         let nothing = Look::default();
-        let defaults = Look { font: normal.font.clone(), size: normal.size, ..Look::default() };
-        let mut out = format!("{HEAD}<w:styles xmlns:w=\"{W}\"><w:docDefaults><w:rPrDefault>");
+        let defaults = &normal;
+        let mut out =
+            Buffer::from(format!("{HEAD}<w:styles xmlns:w=\"{W}\"><w:docDefaults><w:rPrDefault>"));
         defaults.word(None, &mut out);
         out.push_str("</w:rPrDefault><w:pPrDefault/></w:docDefaults>");
         out.push_str("<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/>");
-        let rest = normal.without(&Look::initial());
-        Look { font: None, size: None, ..rest }.word(None, &mut out);
         out.push_str("</w:style><w:style w:type=\"character\" w:default=\"1\" w:styleId=\"DefaultParagraphFont\"><w:name w:val=\"Default Paragraph Font\"/></w:style>");
         out.push_str("<w:style w:type=\"table\" w:default=\"1\" w:styleId=\"TableNormal\"><w:name w:val=\"Normal Table\"/><w:tblPr><w:tblInd w:w=\"0\" w:type=\"dxa\"/><w:tblCellMar><w:top w:w=\"0\" w:type=\"dxa\"/><w:left w:w=\"108\" w:type=\"dxa\"/><w:bottom w:w=\"0\" w:type=\"dxa\"/><w:right w:w=\"108\" w:type=\"dxa\"/></w:tblCellMar></w:tblPr></w:style>");
         for (tag, look) in self.elements.iter().filter(|e| e.0 != "p") {
@@ -461,7 +637,7 @@ impl Sheet {
                 "<w:pPr><w:outlineLvl w:val=\"{}\"/></w:pPr>",
                 level.parse().unwrap_or(1) - 1
             );
-            look.without(&normal).word(None, &mut out);
+            look.style_delta(&normal).word(None, &mut out);
             out.push_str("</w:style>");
         }
         let mut classes: Vec<_> = self.classes.iter().filter(|c| c.1.kind != Kind::Look).collect();
@@ -476,22 +652,15 @@ impl Sheet {
             };
             let (kind, base, look) = if class.kind == Kind::Character {
                 let base = parent.and_then(|p| self.classes.get(p)).map_or(&nothing, |c| &c.own);
-                let mut look = class.own.without(base);
-                look.bold = look
-                    .bold
-                    .or((base.bold == Some(true) && class.own.bold.is_none()).then_some(false));
-                look.italic = look
-                    .italic
-                    .or((base.italic == Some(true) && class.own.italic.is_none()).then_some(false));
-                ("character", None, look)
+                ("character", None, class.own.style_delta(base))
             } else {
                 let base = match parent {
-                    None => Look::initial().under(&defaults),
+                    None => Look::initial().under(defaults),
                     Some(p) => {
                         self.classes.get(p).map_or_else(|| self.plain(p), |c| c.full.clone())
                     }
                 };
-                ("paragraph", Some(()), class.full.without(&base))
+                ("paragraph", Some(()), class.full.style_delta(&base))
             };
             let parent = parent.map(|p| match p.strip_prefix('h') {
                 Some(level) if self.elements.contains_key(p) => format!("Heading{level}"),
@@ -506,26 +675,34 @@ impl Sheet {
             look.word(None, &mut out);
             out.push_str("</w:style>");
         }
-        for (id, (name, parent, borders)) in &self.tables {
-            let name = name.clone().unwrap_or_else(|| name_for(id));
-            let parent = parent.as_deref().unwrap_or("TableNormal");
+        for (id, table) in &self.tables {
+            let name = table.name.clone().unwrap_or_else(|| name_for(id));
+            let parent = table.parent.as_deref().unwrap_or("TableNormal");
             style(&mut out, "table", id, &name, Some(parent).filter(|p| *p != "none"));
+            let target = normal.under(&table.run);
+            let base =
+                self.tables.get(parent).map_or_else(|| normal.clone(), |p| normal.under(&p.run));
+            target.style_delta(&base).word(None, &mut out);
             out.push_str("<w:tblPr>");
-            borders.word("tblBorders", false, &mut out);
+            table.borders.word("tblBorders", false, &mut out);
             out.push_str("</w:tblPr></w:style>");
         }
-        out + "</w:styles>"
+        {
+            out.push_str("</w:styles>");
+            out.finish()
+        }
     }
 }
 
-fn style(out: &mut String, kind: &str, id: &str, name: &str, based: Option<&str>) {
+fn style(out: &mut Buffer, kind: &str, id: &str, name: &str, based: Option<&str>) {
     let _ = write!(
         out,
-        "<w:style w:type=\"{kind}\" w:styleId=\"{id}\"><w:name w:val=\"{}\"/>",
+        "<w:style w:type=\"{kind}\" w:styleId=\"{}\"><w:name w:val=\"{}\"/>",
+        Xml(id),
         Xml(name)
     );
     if let Some(based) = based {
-        let _ = write!(out, "<w:basedOn w:val=\"{based}\"/>");
+        let _ = write!(out, "<w:basedOn w:val=\"{}\"/>", Xml(based));
     }
 }
 
@@ -540,14 +717,14 @@ fn element(outline: Option<u8>) -> String {
 /// The start of a run whose words look so.
 fn run(paragraph: &Look, over: &Look, style: Option<(&str, &Class)>) -> String {
     let nothing = Look::default();
-    let base = paragraph.styled(style.map_or(&nothing, |s| &s.1.own), &nothing);
+    let base = paragraph.styled(style.map_or(&nothing, |s| &s.1.own));
     let mut out = String::from("<w:r>");
     paragraph.under(over).without(&base).word(style.map(|s| s.0), &mut out);
     out
 }
 
 /// Text in `w:t`, with the characters that are elements in Word.
-fn words(text: &str, out: &mut String) {
+fn words(text: &str, out: &mut Buffer) {
     let mut rest = text;
     while !rest.is_empty() {
         let end = rest.find(['\t', '\u{ad}', '\u{2011}']).unwrap_or(rest.len());
@@ -576,33 +753,88 @@ const HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?
 /// A `.aim` document as a Word file, and as JSON what did not get into it.
 pub fn export(source: &str) -> Result<(Vec<u8>, String)> {
     let file = aim::parse(source)?;
-    let Some(html) = file.elements().find(|e| e.tag == "html") else { return fail("no <html>") };
+    let Some(html) = file.elements().find(|e| e.tag == "html") else {
+        return fail("AIM_STRUCTURE: no <html>");
+    };
+    if file.elements().count() != 1 {
+        return fail("AIM_ROOT: expected one html element");
+    }
     let part = |name: &str| html.elements().find(|e| e.tag == name);
     let (Some(head), Some(body)) = (part("head"), part("body")) else {
-        return fail("no <head> or no <body>");
+        return fail("AIM_STRUCTURE: no <head> or no <body>");
     };
-    let text = |e: Option<&Element>| match e.and_then(|e| e.kids.first()) {
-        Some(Kid::Text(text)) => text.to_string(),
-        _ => String::new(),
+    if let Some(archive) =
+        body.elements().find(|e| e.tag == "script" && e.get("type") == Some(source::KIND))
+    {
+        if html.elements().count() != 2 {
+            return fail("SOURCE_FORMAT: unexpected html child");
+        }
+        return Ok((source::restore(archive, html, head, body)?, listed(&Left::new())));
+    }
+    let text = |e: Option<&Element>| {
+        e.into_iter()
+            .flat_map(|e| &e.kids)
+            .filter_map(|k| match k {
+                Kid::Text(text) => Some(text.as_ref()),
+                _ => None,
+            })
+            .collect::<String>()
     };
     let styles = head.elements().find(|e| e.tag == "style" && e.get("id") == Some("styles"));
     let sheet = Sheet::new(&text(styles))?;
     let mut left = sheet.left.clone();
-    let mut xml = format!("{HEAD}<w:document xmlns:w=\"{W}\"><w:body>");
+    attributes(html, &["data-aim"], &mut left);
+    for extra in html.elements().filter(|e| !std::ptr::eq(*e, head) && !std::ptr::eq(*e, body)) {
+        unrepresented(extra, &mut left);
+    }
+    attributes(head, &[], &mut left);
+    attributes(body, &[], &mut left);
+    let title = head.elements().find(|e| e.tag == "title");
+    for e in head.elements() {
+        if title.is_some_and(|t| std::ptr::eq(t, e)) {
+            attributes(e, &[], &mut left);
+            e.elements().for_each(|kid| unrepresented(kid, &mut left));
+        } else if styles.is_some_and(|s| std::ptr::eq(s, e)) {
+            attributes(e, &["id"], &mut left);
+        } else if e.tag == "meta" && e.get("charset") == Some("utf-8") {
+            attributes(e, &["charset"], &mut left);
+        } else if e.tag == "meta"
+            && e.get("name") == Some("aim-note")
+            && e.get("content") == Some(NOTE)
+        {
+            attributes(e, &["name", "content"], &mut left);
+        } else if e.tag == "meta"
+            && e.get("http-equiv") == Some("Content-Security-Policy")
+            && e.get("content") == Some(POLICY)
+        {
+            attributes(e, &["http-equiv", "content"], &mut left);
+        } else {
+            if let Some(name) = e.get("name") {
+                count(&mut left, format!("<{}> {name}", e.tag));
+            }
+            unrepresented(e, &mut left);
+        }
+    }
+    let mut xml = Buffer::from(format!("{HEAD}<w:document xmlns:w=\"{W}\"><w:body>"));
     for part in body.elements() {
         if part.tag == "main" {
+            attributes(part, &[], &mut left);
             part.elements().for_each(|e| sheet.flow(e, &mut xml, &mut left));
-        } else if part.get("id") != Some("aim-engine") {
-            count(&mut left, format!("<{}>", part.tag));
+        } else {
+            unrepresented(part, &mut left);
         }
     }
     xml.push_str("<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>");
 
-    let title = text(head.elements().find(|e| e.tag == "title"));
-    let core = format!(
+    let xml = xml.finish()?;
+    let title = text(title);
+    let mut core = Buffer::default();
+    let _ = write!(
+        core,
         "{HEAD}<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:title>{}</dc:title></cp:coreProperties>",
         Xml(&title)
     );
+    let core = core.finish()?;
     let relations = |rows: &[(&str, &str)]| {
         let mut out = format!(
             "{HEAD}<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
@@ -636,8 +868,8 @@ pub fn export(source: &str) -> Result<(Vec<u8>, String)> {
             &relations(&[(&format!("{RELATIONS}/styles"), "styles.xml")]),
         ),
         ("word/document.xml", &xml),
-        ("word/styles.xml", &sheet.styles()),
-    ]);
+        ("word/styles.xml", &sheet.styles()?),
+    ])?;
     Ok((bytes, listed(&left)))
 }
 

@@ -10,7 +10,8 @@
 #   ts/**                                 prettier --check on the staged files,
 #                                         tsc --noEmit (whole package on a
 #                                         ts/ config change)
-# Tests stay in CI. It checks, it never rewrites a file: on a failure it
+#   rust/**                               cargo fmt, clippy and tests
+# Other tests stay in CI. It checks, it never rewrites a file: on a failure it
 # prints the command that fixes it. A missing tool is a failure, not a pass.
 # It refuses when a check would read files that are not what is being
 # committed (unstaged edits, untracked files). Never bypass it (--no-verify, -n, a
@@ -57,12 +58,13 @@ has() { # has <list> <path>: exact line match
 }
 
 # --- what the commit touches -----------------------------------------------
-pyc=0 src=0 pyfull=0 tsc=0 tsfull=0
+pyc=0 src=0 pyfull=0 tsc=0 tsfull=0 rust=0
 while IFS= read -r f; do
   case "$f" in
     src/*.py) pyc=1; src=1 ;;
     tests/*.py | scripts/*.py | evals/*.py) pyc=1 ;;
     pyproject.toml) pyc=1; src=1; pyfull=1 ;;
+    rust/*) rust=1 ;;
   esac
   case "$f" in
     ts/package.json | ts/package-lock.json | ts/tsconfig*.json | ts/.prettierrc* | ts/.prettierignore)
@@ -89,6 +91,7 @@ while IFS= read -r f; do
   [ -n "$f" ] || continue
   hit=0
   case "$f" in
+    rust/*) [ $rust -eq 1 ] && hit=1 ;;
     src/*.py) { [ $src -eq 1 ] || has "$staged" "$f"; } && hit=1 ;;   # mypy src reads it all
     tests/*.py | scripts/*.py | evals/*.py) { [ $pyfull -eq 1 ] || has "$staged" "$f"; } && hit=1 ;;
     pyproject.toml) [ $pyc -eq 1 ] && hit=1 ;;                       # ruff and mypy config
@@ -169,6 +172,22 @@ if [ $tsc -eq 1 ]; then
       check "ts: tsc" "fix the type errors above (cd ts && npm run typecheck)" "$nb/tsc" --noEmit
       exit $fail ) || fail=1
   fi
+fi
+
+# --- rust ------------------------------------------------------------------
+if [ $rust -eq 1 ]; then
+  (
+    cd rust/aim-word || exit 1
+    if [ -z "${PYO3_PYTHON:-}" ] && [ -x "$root/.venv/bin/python" ]; then
+      export PYO3_PYTHON="$root/.venv/bin/python"
+    fi
+    check "cargo fmt" "cd rust/aim-word && cargo fmt --all" cargo fmt --all --check
+    check "cargo clippy" "fix the Rust lints above" \
+      cargo clippy --offline --locked -j 3 --workspace --all-targets -- -D warnings
+    check "cargo test" "fix the Rust test failures above" \
+      cargo test --offline --locked -j 3 --workspace
+    exit "$fail"
+  ) || fail=1
 fi
 
 if [ $fail -ne 0 ]; then

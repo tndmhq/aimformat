@@ -1,13 +1,14 @@
 //! Word XML to `.aim`.
 use crate::{
     Error, Result, aim, fail,
-    ledger::{Ledger, Report},
+    ledger::{Evidence, Ledger, Report},
     look::{Hex, Look, Points, Underline},
     package::{Package, sha256},
+    source,
     table::{Borders, declared, shading},
     tables::{BUILT_IN, NOTE, POLICY, RESERVED},
 };
-use roxmltree::{Document, Node, NodeId};
+use roxmltree::{Document, Node};
 use std::{
     cell::RefCell,
     collections::{BTreeSet, HashMap, HashSet},
@@ -18,8 +19,9 @@ use std::{
 const TRANSITIONAL: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const STRICT: &str = "http://purl.oclc.org/ooxml/wordprocessingml/main";
 const MOST_COLUMNS: usize = 63;
+const MOST_STYLES: usize = 4096;
 
-fn ours(n: Node) -> bool {
+pub(crate) fn ours(n: Node) -> bool {
     n.is_element() && n.tag_name().namespace().is_some_and(|ns| ns == TRANSITIONAL || ns == STRICT)
 }
 
@@ -57,12 +59,13 @@ enum Kind {
 
 #[derive(Debug)]
 struct Style {
-    node: NodeId,
+    evidence: Evidence,
     kind: Kind,
     name: String,
     based: Option<usize>,
     /// What it says with all it is based on; for a paragraph style also the document defaults.
     look: Look,
+    transform: Look,
     borders: Borders,
     outline: Option<u8>, // 1 to 9
     /// Word's default of its kind: `p`, or a style that says nothing and has no class.
@@ -75,18 +78,37 @@ struct Style {
 #[derive(Debug, Default)]
 pub struct Styles {
     defaults: Look,
+    default_evidence: Evidence,
     list: Vec<Style>,
     ids: HashMap<String, usize>,
     normal: Option<usize>,
+    default_table: Option<usize>,
     plain: Look, // what an element without a class looks like
     theme: [Option<Arc<str>>; 2],
+    block_context: Option<(String, Option<String>)>,
 }
 
 impl Styles {
     /// From `styles.xml` and `theme1.xml`, as text.
     pub fn new(styles: &str, theme: Option<&str>) -> Result<Self> {
+        if styles.len() > 16 << 20 || theme.is_some_and(|s| s.len() > 16 << 20) {
+            return fail("WORD_STYLE_LIMIT: stylesheet or theme exceeds the size limit");
+        }
         let doc = Document::parse(styles)?;
-        Self::read(&doc, &Ledger::of(&doc)?, theme, &HashSet::new())
+        let mut result = Self::read(&doc, &Ledger::of(&doc)?, theme, &HashSet::new())?;
+        result.block_context = Some((styles.to_owned(), theme.map(str::to_owned)));
+        Ok(result)
+    }
+
+    pub(crate) fn in_document(styles: &str, document: &Document) -> Result<Self> {
+        let sheet = Document::parse(styles)?;
+        let ledger = Ledger::of(&sheet)?;
+        let named = document
+            .descendants()
+            .filter(|n| matches!(n.tag_name().name(), "pStyle" | "rStyle" | "tblStyle"))
+            .filter_map(|n| Ledger::look(n, "val"))
+            .collect();
+        Self::read(&sheet, &ledger, None, &named)
     }
 
     /// `named`: the ids that the document uses, whose classes are chosen first.
@@ -99,56 +121,77 @@ impl Styles {
         let mut out = Self { theme: theme_fonts(theme)?, ..Self::default() };
         let root = doc.root_element();
         ledger.take(root);
-        let run = |out: &Self, holder: Node| {
+        let run = |out: &Self, holder: Node, evidence: &mut Evidence| {
             let mut look = Look::default();
             if let Some(properties) = kid(holder, "rPr") {
-                ledger.take(properties);
-                kids(properties).for_each(|k| look.read(k.0, ledger, &out.theme));
+                evidence.take(properties);
+                kids(properties).for_each(|k| look.read(k.0, evidence, &out.theme));
             }
             look
         };
         if let Some(d) = kid(root, "docDefaults") {
-            ledger.take(d);
+            let mut evidence = Evidence::default();
+            evidence.take(d);
             if let Some(d) = kid(d, "rPrDefault") {
-                ledger.take(d);
-                out.defaults = run(&out, d);
+                evidence.take(d);
+                out.defaults = run(&out, d, &mut evidence);
             }
+            out.default_evidence = evidence;
         }
         let mut based = Vec::new();
         for (n, _) in kids(root).filter(|k| k.1 == "style") {
-            let kind = match ledger.value(n, "type") {
+            if out.list.len() >= MOST_STYLES {
+                return fail("WORD_STYLE_LIMIT: too many styles");
+            }
+            let mut evidence = Evidence::default();
+            let kind = match Ledger::look(n, "type") {
                 Some("paragraph") | None => Kind::Paragraph,
                 Some("character") => Kind::Character,
                 Some("table") => Kind::Table,
                 _ => continue, // numbering styles
             };
-            let Some(id) = ledger.value(n, "styleId") else { continue };
-            let taken = |name| kid(n, name).and_then(|k| ledger.value(k, "val"));
+            let Some(id) = Ledger::look(n, "styleId") else { continue };
+            evidence.carried_attribute(n, "styleId");
+            evidence.carried_attribute(n, "type");
+            let name = kid(n, "name").and_then(|k| {
+                let name = Ledger::look(k, "val")?;
+                if name.chars().any(|c| aim::forbidden(c) || matches!(c, '\t' | '\n')) {
+                    return None;
+                }
+                evidence.carried_attribute(k, "val");
+                Some(name)
+            });
             let level = kid(n, "pPr").and_then(|p| {
                 let level = kid(p, "outlineLvl")?;
-                ledger.take(p);
-                ledger.value(level, "val")?.parse::<u8>().ok()
+                evidence.take(p);
+                let value = Ledger::look(level, "val")?.parse::<u8>().ok().filter(|&l| l < 9)?;
+                evidence.carried_attribute(level, "val");
+                Some(value)
             });
             let borders = kid(n, "tblPr").filter(|_| kind == Kind::Table).and_then(|p| {
                 let borders = kid(p, "tblBorders")?;
-                ledger.take(p);
-                Some(Borders::read(borders, ledger))
+                evidence.take(p);
+                Some(Borders::read(borders, &mut evidence, false))
             });
             let default = matches!(Ledger::look(n, "default"), Some("1" | "true" | "on"));
             if default {
-                ledger.value(n, "default");
-                if kind == Kind::Paragraph {
-                    out.normal = Some(out.list.len());
+                evidence.carried_attribute(n, "default");
+                match kind {
+                    Kind::Paragraph => out.normal = Some(out.list.len()),
+                    Kind::Table => out.default_table = Some(out.list.len()),
+                    Kind::Character => {}
                 }
             }
             based.push(kid(n, "basedOn"));
             out.ids.entry(id.to_owned()).or_insert(out.list.len());
+            let look = run(&out, n, &mut evidence);
             out.list.push(Style {
-                node: n.id(),
+                evidence,
                 kind,
-                name: taken("name").unwrap_or(id).to_owned(),
+                name: name.unwrap_or(id).to_owned(),
                 based: None,
-                look: run(&out, n),
+                look,
+                transform: Look::default(),
                 borders: borders.unwrap_or_default(),
                 outline: level.map(|l| l + 1),
                 element: "p",
@@ -160,15 +203,15 @@ impl Styles {
             let parent = name.and_then(|n| out.ids.get(Ledger::look(n, "val")?)).copied();
             out.list[i].based = parent.filter(|p| out.list[*p].kind == out.list[i].kind);
             if let (Some(name), Some(_)) = (name, out.list[i].based) {
-                ledger.value(name, "val"); // else it names nothing, and is listed
+                out.list[i].evidence.carried_attribute(name, "val"); // else it names nothing, and is listed
             }
         }
-        out.settle(named);
+        out.settle(named)?;
         Ok(out)
     }
 
     /// Follow what each style is based on, and find its class and element.
-    fn settle(&mut self, named: &HashSet<&str>) {
+    fn settle(&mut self, named: &HashSet<&str>) -> Result<()> {
         let mut in_use: HashSet<usize> =
             named.iter().filter_map(|id| self.ids.get(*id)).copied().collect();
         let mut chains = Vec::new();
@@ -176,7 +219,10 @@ impl Styles {
             let mut chain = vec![i];
             while let Some(parent) = chain.last().and_then(|l| self.list[*l].based) {
                 if chain.contains(&parent) {
-                    break; // a circle
+                    return fail("WORD_STYLE_CYCLE: cyclic style inheritance");
+                }
+                if chain.len() == aim::DEEPEST {
+                    return fail("WORD_STYLE_LIMIT: style chain too deep");
                 }
                 chain.push(parent);
             }
@@ -185,7 +231,7 @@ impl Styles {
             }
             let mut own = (Look::default(), Borders::default(), None);
             for s in chain.iter().rev().map(|s| &self.list[*s]) {
-                own = (own.0.under(&s.look), own.1.under(&s.borders), s.outline.or(own.2));
+                own = (own.0.styled(&s.look), own.1.under(&s.borders), s.outline.or(own.2));
             }
             chains.push(own);
         }
@@ -196,18 +242,16 @@ impl Styles {
         for (i, (look, borders, outline)) in chains {
             let s = &mut self.list[i];
             let heading = s.name.to_lowercase().strip_prefix("heading ").and_then(level);
-            s.look = if s.kind == Kind::Paragraph { base.under(&look) } else { look };
-            for (all, one) in
-                [(self.defaults.bold, &mut s.look.bold), (self.defaults.italic, &mut s.look.italic)]
-            {
-                // set in the defaults, it is on whatever a style says; off in a character style
-                // says nothing
-                match s.kind {
-                    Kind::Paragraph if all == Some(true) => *one = Some(true),
-                    Kind::Character if *one == Some(false) => *one = None,
-                    _ => {}
-                }
-            }
+            s.transform = look.clone();
+            s.look = if s.kind == Kind::Paragraph {
+                // The folded style holds the parity of the chain. Apply it to the defaults.
+                base.styled(&look)
+            } else {
+                let mut look = look;
+                look.bold = look.bold.filter(|&on| on);
+                look.italic = look.italic.filter(|&on| on);
+                look
+            };
             s.borders = borders;
             s.outline = outline.or(heading).filter(|l| (1..=9).contains(l));
             if s.kind == Kind::Paragraph && self.normal != Some(i) {
@@ -216,7 +260,7 @@ impl Styles {
                 if heading.is_some_and(|h| h <= 6) {
                     continue; // the plain `h1` to `h6`
                 }
-            } else if s.default {
+            } else if s.default && s.kind != Kind::Table {
                 continue;
             }
             let base = class_for(&s.name);
@@ -228,6 +272,7 @@ impl Styles {
             }
         }
         self.plain = self.normal.map_or(base, |n| self.list[n].look.clone());
+        Ok(())
     }
 
     fn find(&self, id: Option<&str>, kind: Kind) -> Option<usize> {
@@ -266,6 +311,13 @@ impl Styles {
         }
         ranked.sort_unstable();
         let mut out = String::new();
+        if self.normal.is_none() {
+            let mut said = Vec::new();
+            self.plain.without(&Look::initial()).css(None, &mut said);
+            if !said.is_empty() {
+                let _ = writeln!(out, "p{{{}}}", said.join(";"));
+            }
+        }
         for (rank, _, i) in ranked {
             self.rule(rank, i, &mut out);
         }
@@ -289,7 +341,7 @@ impl Styles {
         // Left out: the element, or for the other kinds Word's own default style.
         let parent = match s.based.map(|b| &self.list[b]) {
             None => "none",
-            Some(p) if p.default && p.kind != Kind::Paragraph => s.element,
+            Some(p) if p.default && p.kind == Kind::Character => s.element,
             Some(p) if p.class.is_empty() => p.element,
             Some(p) => &p.class,
         };
@@ -298,6 +350,8 @@ impl Styles {
         }
         if rank == 4 {
             let (round, inside) = s.borders.css(false);
+            let table = self.table_css(&s.look);
+            table.css(self.plain.underline, &mut said);
             said.extend(round.into_iter().chain(inside));
             let _ = writeln!(out, "@table {}{{\nall{{{}}}\n}}", s.class, said.join(";"));
             return;
@@ -305,6 +359,7 @@ impl Styles {
         let base = match rank {
             0 => initial,
             1 => Look::below_headings(&self.plain),
+            2 if s.element == "p" => self.plain.clone(),
             2 => self.element(s.element).map_or(initial, |e| self.list[e].look.clone()),
             _ => Look::default(),
         };
@@ -326,9 +381,58 @@ impl Styles {
         }
     }
 
+    fn table_css(&self, table: &Look) -> Look {
+        let mut look = self.plain.styled(table).without(&self.plain);
+        if let Some(normal) = self.normal.map(|n| &self.list[n].transform) {
+            if normal.font.is_some() {
+                look.font = None;
+            }
+            if normal.size.is_some() {
+                look.size = None;
+            }
+            if normal.colour.is_some() {
+                look.colour = None;
+            }
+            if normal.underline.is_some() {
+                look.underline = None;
+            }
+        }
+        look
+    }
+
+    pub(crate) fn original_ids(&self) -> Vec<(String, String)> {
+        self.ids
+            .iter()
+            .filter(|(_, index)| {
+                let s = &self.list[**index];
+                s.kind == Kind::Paragraph || !s.class.is_empty()
+            })
+            .map(|(id, index)| {
+                let style = &self.list[*index];
+                let generated = if !style.class.is_empty() {
+                    style.class.clone()
+                } else if style.element == "p" {
+                    "Normal".into()
+                } else {
+                    format!("Heading{}", &style.element[1..])
+                };
+                (generated, id.clone())
+            })
+            .collect()
+    }
+
     /// One block of Word XML, `<w:p>…</w:p>` or `<w:tbl>…</w:tbl>`, as the lines of a `.aim`
     /// block with this id. The usual prefixes need no declaration.
     pub fn block(&self, xml: &str, id: &str) -> Result<(String, Report)> {
+        self.block_with_check(xml, id, true)
+    }
+
+    /// Disable the round-trip check for an interactive block conversion.
+    /// Whole-file import always checks.
+    pub fn block_with_check(&self, xml: &str, id: &str, check: bool) -> Result<(String, Report)> {
+        if xml.len() > 16 << 20 {
+            return fail("WORD_BLOCK_LIMIT: block exceeds the size limit");
+        }
         let whole = format!(
             "<w:body xmlns:w=\"{TRANSITIONAL}\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">{xml}</w:body>"
         );
@@ -339,12 +443,29 @@ impl Styles {
         let mut out = String::new();
         if let Some((n, tag)) = kids(doc.root_element()).next() {
             match tag {
-                "p" => body.paragraph(n).write(Some(id), &mut out),
+                "p" => body.paragraph(n, None).write(Some(id), &mut out),
                 "tbl" => body.table(n, Some(id), &mut out)?,
-                _ => return fail(format!("w:{tag} is no block")),
+                _ => return fail(format!("WORD_INPUT: w:{tag} is no block")),
             }
         }
-        ledger.close(&doc, &mut report);
+        ledger.close(&doc, "document", &mut report);
+        if check {
+            let (rules, _) = self.rules(&body.used.borrow());
+            let sheet = crate::Sheet::new(&rules)?;
+            let (rebuilt, _) = sheet.block(&out)?;
+            let (original, theme) = self
+                .block_context
+                .as_ref()
+                .map_or((None, None), |(s, t)| (Some(s.as_str()), t.as_deref()));
+            crate::oracle::check_block(
+                doc.root_element(),
+                original,
+                theme,
+                &rebuilt,
+                &sheet.styles()?,
+                &report,
+            )?;
+        }
         Ok((out, report))
     }
 }
@@ -415,11 +536,12 @@ struct Paragraph<'s> {
     element: &'static str,
     class: &'s str,
     runs: Vec<Run>,
+    direct: String,
 }
 
 impl Paragraph<'_> {
     fn plain(&self) -> bool {
-        self.element == "p" && self.class.is_empty()
+        self.element == "p" && self.class.is_empty() && self.direct.is_empty()
     }
 
     fn write(&self, id: Option<&str>, out: &mut String) {
@@ -429,6 +551,7 @@ impl Paragraph<'_> {
                 aim::attribute(name, value, out);
             }
         }
+        out.push_str(&self.direct);
         out.push('>');
         nest(&self.runs, 0, out);
         let _ = write!(out, "</{}>", self.element);
@@ -512,21 +635,35 @@ impl<'s> Body<'s> {
         out
     }
 
-    fn paragraph(&self, p: Node) -> Paragraph<'s> {
+    fn paragraph(&self, p: Node, table: Option<&Look>) -> Paragraph<'s> {
         let named = kid(p, "pPr").and_then(|holder| {
             let name = kid(holder, "pStyle")?;
             let found = self.styles.find(Ledger::look(name, "val"), Kind::Paragraph)?;
             self.ledger.take(holder);
-            self.ledger.value(name, "val");
+            self.ledger.carried_attribute(name, "val");
             Some(found)
         });
         let style = named.or(self.styles.normal);
         self.used.borrow_mut().extend(style);
         let style = style.map(|s| &self.styles.list[s]);
         let look = style.map_or(&self.styles.plain, |s| &s.look);
+        let mut aimed = look.clone();
+        let mut effective = look.clone();
+        if let Some(table) = table {
+            let base = Look::initial().under(&self.styles.defaults).styled(table);
+            effective = style.map_or_else(|| base.clone(), |s| base.styled(&s.transform));
+            aimed = self.styles.plain.under(&self.styles.table_css(table));
+            if let Some(s) = style {
+                aimed = aimed.under(&s.look.without(&self.styles.plain));
+            }
+        }
+        let mut corrections = Vec::new();
+        effective.without(&aimed).css(aimed.underline, &mut corrections);
+        let direct = declared(&corrections);
+        aimed = effective.clone();
         let mut runs: Vec<Run> = Vec::new();
         for (r, _) in self.inside(p).into_iter().filter(|k| k.1 == "r") {
-            let run = self.run(r, look);
+            let run = self.run(r, &effective, &aimed);
             match runs.last_mut() {
                 _ if run.text.is_empty() => {}
                 Some(last) if last.span == run.span && last.marks == run.marks => {
@@ -536,27 +673,31 @@ impl<'s> Body<'s> {
             }
         }
         let (element, class) = style.map_or(("p", ""), |s| (s.element, &*s.class));
-        Paragraph { element, class, runs }
+        Paragraph { element, class, runs, direct }
     }
 
-    fn run(&self, r: Node, paragraph: &Look) -> Run {
+    fn run(&self, r: Node, paragraph: &Look, aimed: &Look) -> Run {
         let (mut direct, mut style, mut text) = (Look::default(), None, String::new());
+        let mut evidence = Evidence::default();
+        let mut have_properties = false;
         for (n, name) in self.inside(r) {
             let mut mark = |markup: &str| {
                 self.ledger.take(n);
                 text.push_str(markup);
             };
             match name {
+                "rPr" if have_properties => {}
                 "rPr" => {
-                    self.ledger.take(n);
+                    have_properties = true;
+                    evidence.take(n);
                     for (k, name) in kids(n) {
                         if name == "rStyle" {
                             style = self.styles.find(Ledger::look(k, "val"), Kind::Character);
                             if style.is_some() {
-                                self.ledger.value(k, "val");
+                                evidence.carried_attribute(k, "val");
                             }
                         } else {
-                            direct.read(k, self.ledger, &self.styles.theme);
+                            direct.read(k, &mut evidence, &self.styles.theme);
                         }
                     }
                 }
@@ -575,9 +716,11 @@ impl<'s> Body<'s> {
                         (_, Some("all")) => "<br class=\"clear\">",
                         _ => "<br>",
                     });
-                    self.ledger.value(n, "type");
+                    if matches!(Ledger::look(n, "type"), Some("page" | "column" | "textWrapping")) {
+                        self.ledger.carried_attribute(n, "type");
+                    }
                     if Ledger::look(n, "clear") == Some("all") {
-                        self.ledger.value(n, "clear");
+                        self.ledger.carried_attribute(n, "clear");
                     }
                 }
                 _ => {}
@@ -586,8 +729,8 @@ impl<'s> Body<'s> {
         let style = style.filter(|s| !self.styles.list[*s].default);
         let nothing = Look::default();
         let character = style.map_or(&nothing, |s| &self.styles.list[s].look);
-        let real = paragraph.styled(character, &self.styles.defaults).under(&direct);
-        let under = paragraph.under(character);
+        let real = paragraph.styled(character).under(&direct);
+        let under = aimed.under(character);
         let mut said = real.without(&under);
         let mut marks = 0;
         for (mark, on) in
@@ -610,61 +753,68 @@ impl<'s> Body<'s> {
         let mut css = Vec::new();
         said.css(under.underline.map(|u| Underline { ..u }), &mut css);
         span += &declared(&css);
+        if !text.is_empty() {
+            self.ledger.accept(&evidence);
+        }
         Run { span, marks, text }
     }
 
     fn text(&self, t: Node, out: &mut String) {
-        let mut raw: String = t.children().filter_map(|k| k.text()).collect();
-        let xml = "http://www.w3.org/XML/1998/namespace";
-        if t.attribute((xml, "space")) == Some("preserve") {
-            self.ledger.value(t, "space");
-        } else {
-            raw = raw.trim_matches([' ', '\t', '\n', '\r']).to_owned();
+        let (projected, changed) = projected_text(t);
+        for c in changed {
+            self.ledger.replaced_character(t, c);
         }
-        if raw.contains(|c| matches!(c, '\n' | '\r') || aim::forbidden(c)) {
-            raw = raw.replace(['\n', '\r'], " ").replace(aim::forbidden, "");
+        if t.attribute(("http://www.w3.org/XML/1998/namespace", "space")) == Some("preserve") {
+            self.ledger.carried_attribute(t, "space");
         }
-        aim::text(&raw, out);
+        aim::text(&projected, out);
     }
 
     fn table(&self, table: Node, id: Option<&str>, out: &mut String) -> Result<()> {
         let end = if id.is_some() { "\n" } else { "" };
-        let (mut class, mut borders, mut css) = ("", Borders::default(), Vec::new());
+        let (mut table_style, mut borders, mut css) =
+            (self.styles.default_table, Borders::default(), Vec::new());
+        let mut evidence = Evidence::default();
         let mut widths: Vec<i64> = Vec::new();
         let mut rows = Vec::new();
-        for (n, name) in self.inside(table) {
+        for (n, name) in {
+            let mut members = Vec::new();
+            self.members(table, &mut members);
+            members
+        } {
             match name {
                 "tblGrid" => {
-                    self.ledger.take(n);
+                    evidence.take(n);
                     for (column, _) in kids(n).filter(|k| k.1 == "gridCol") {
-                        self.ledger.take(column);
+                        evidence.take(column);
                         let width = Ledger::look(column, "w").and_then(twips);
                         if width.is_some() {
-                            self.ledger.value(column, "w");
+                            evidence.carried_attribute(column, "w");
                         }
                         widths.push(width.unwrap_or(0));
                     }
                 }
                 "tblPr" => {
-                    self.ledger.take(n);
+                    evidence.take(n);
                     for (k, name) in kids(n) {
                         match name {
                             "tblStyle" => {
                                 let style = self.styles.find(Ledger::look(k, "val"), Kind::Table);
                                 if let Some(s) = style {
-                                    self.ledger.value(k, "val");
-                                    class = &self.styles.list[s].class;
-                                    if !class.is_empty() {
-                                        self.used.borrow_mut().insert(s);
-                                    }
+                                    evidence.carried_attribute(k, "val");
+                                    table_style = Some(s);
                                 }
                             }
-                            "tblBorders" => borders = Borders::read(k, self.ledger),
-                            "tblW" => css.extend(self.width(k, None)),
-                            "tblLayout" => {
-                                let fixed = self.ledger.value(k, "type") == Some("fixed");
-                                css.extend(fixed.then(|| "table-layout:fixed".to_owned()));
-                            }
+                            "tblBorders" => borders = Borders::read(k, &mut evidence, false),
+                            "tblW" => css.extend(self.width(k, None, &mut evidence)),
+                            "tblLayout" => match Ledger::look(k, "type") {
+                                Some("fixed") => {
+                                    css.push("table-layout:fixed".to_owned());
+                                    evidence.carried_attribute(k, "type");
+                                }
+                                Some("autofit") => evidence.carried_attribute(k, "type"),
+                                _ => {}
+                            },
                             _ => {}
                         }
                     }
@@ -673,13 +823,17 @@ impl<'s> Body<'s> {
                 _ => {}
             }
         }
-        let (grid, columns) = self.grid(&rows, widths.len());
+        let (grid, columns) = self.grid(&rows, widths.len(), &mut evidence);
         if columns > MOST_COLUMNS {
             return fail(format!(
-                "a table with {columns} columns, more than the {MOST_COLUMNS} of Word"
+                "WORD_INPUT: a table with {columns} columns, more than the {MOST_COLUMNS} of Word"
             ));
         }
         widths.resize(columns, 0);
+        self.used.borrow_mut().extend(table_style);
+        let table_style = table_style.map(|s| &self.styles.list[s]);
+        let class = table_style.map_or("", |s| &s.class);
+        let table_look = table_style.map(|s| &s.look);
 
         let (round, inside) = borders.css(false);
         let css: Vec<String> = round.into_iter().chain(css).chain(inside).collect();
@@ -715,11 +869,13 @@ impl<'s> Body<'s> {
                 });
                 let tall = if cell.merge.is_some() { below.count() + 1 } else { 1 };
                 let wide = widths[cell.column..cell.column + cell.span].iter().sum();
-                self.cell(cell, tall, wide, out)?;
+                self.cell(cell, tall, wide, table_look, out)?;
             }
             let _ = write!(out, "</tr>{end}");
         }
         out.push_str("</table>");
+        evidence.take(table);
+        self.ledger.accept(&evidence);
         Ok(())
     }
 
@@ -728,38 +884,54 @@ impl<'s> Body<'s> {
         &self,
         rows: &[Node<'a, 'i>],
         columns: usize,
+        evidence: &mut Evidence,
     ) -> (Vec<(usize, Vec<Cell<'a, 'i>>)>, usize) {
         let mut most = columns;
         let mut out: Vec<(usize, Vec<Cell>)> = Vec::new();
         for row in rows {
-            let count = |n: Node, name: &str| {
-                let value = kid(n, name).and_then(|k| self.ledger.value(k, "val"));
-                value.and_then(|v| v.parse::<usize>().ok()).unwrap_or(0).min(1000)
+            let count = |n: Node, name: &str, evidence: &mut Evidence| {
+                kid(n, name)
+                    .and_then(|k| {
+                        let value = Ledger::look(k, "val")?
+                            .parse::<usize>()
+                            .ok()
+                            .filter(|&n| n <= MOST_COLUMNS)?;
+                        evidence.carried_attribute(k, "val");
+                        Some(value)
+                    })
+                    .unwrap_or(0)
             };
-            let members = self.inside(*row);
+            let mut members = Vec::new();
+            self.members(*row, &mut members);
+            evidence.take(*row);
             let (mut before, mut after) = (0, 0);
             if let Some(p) = kid(*row, "trPr") {
-                self.ledger.take(p);
-                (before, after) = (count(p, "gridBefore"), count(p, "gridAfter"));
+                evidence.take(p);
+                (before, after) =
+                    (count(p, "gridBefore", evidence), count(p, "gridAfter", evidence));
             }
             let (mut x, mut cells) = (before, Vec::new());
             for (node, _) in members.into_iter().filter(|m| m.1 == "tc") {
                 let properties = kid(node, "tcPr");
-                let span = properties.map_or(1, |p| count(p, "gridSpan").max(1));
+                let span = properties.map_or(1, |p| count(p, "gridSpan", evidence).max(1));
                 let merge = properties.and_then(|p| kid(p, "vMerge")).map(|m| {
-                    self.ledger.take(m);
-                    let on = self.ledger.value(m, "val") != Some("restart");
+                    let on = Ledger::look(m, "val") != Some("restart");
                     // nothing above to go on from: a cell of its own
                     let above = |c: &Cell| c.merge.is_some() && (c.column, c.span) == (x, span);
-                    on && out.last().is_some_and(|(_, row)| row.iter().any(above))
+                    let follows = on && out.last().is_some_and(|(_, row)| row.iter().any(above));
+                    if follows || !on {
+                        evidence.take(m);
+                        evidence.carried_attribute(m, "val");
+                    }
+                    follows
                 });
                 if merge == Some(true) {
-                    self.ledger.take(node); // its text, if any, stays listed
-                    properties.inspect(|p| self.ledger.take(*p));
+                    evidence.take(node); // its text, if any, stays listed
+                    properties.inspect(|p| evidence.take(*p));
                     for p in kids(node).filter(|k| {
                         k.1 == "p" && k.0.descendants().all(|d| d.tag_name().name() != "t")
                     }) {
-                        self.ledger.take(p.0);
+                        evidence.take(p.0);
                     }
                 }
                 cells.push(Cell { node, column: x, span, merge });
@@ -771,24 +943,38 @@ impl<'s> Body<'s> {
         (out, most)
     }
 
-    fn cell(&self, cell: &Cell, tall: usize, wide: i64, out: &mut String) -> Result<()> {
+    fn cell(
+        &self,
+        cell: &Cell,
+        tall: usize,
+        wide: i64,
+        table: Option<&Look>,
+        out: &mut String,
+    ) -> Result<()> {
         let mut css = Vec::new();
+        let mut evidence = Evidence::default();
         let mut blocks = Vec::new(); // the lines of a table, or a paragraph
         let mut bare = false; // whether the last one is a paragraph with nothing at all in it
-        for (n, name) in self.inside(cell.node) {
+        for (n, name) in {
+            let mut members = Vec::new();
+            self.members(cell.node, &mut members);
+            members
+        } {
             match name {
                 "tcPr" => {
-                    self.ledger.take(n);
-                    if let Some(shade) = kid(n, "shd").and_then(|s| shading(s, self.ledger)) {
+                    evidence.take(n);
+                    if let Some(shade) = kid(n, "shd").and_then(|s| shading(s, &mut evidence)) {
                         css.extend(shade.map(|c| format!("background:#{}", Hex(Some(c)))));
                     }
                     if let Some(b) = kid(n, "tcBorders") {
-                        css.extend(Borders::read(b, self.ledger).css(true).0);
+                        css.extend(Borders::read(b, &mut evidence, true).css(true).0);
                     }
-                    css.extend(kid(n, "tcW").and_then(|w| self.width(w, Some(wide))));
+                    css.extend(
+                        kid(n, "tcW").and_then(|w| self.width(w, Some(wide), &mut evidence)),
+                    );
                 }
                 "p" => {
-                    blocks.push(Ok(self.paragraph(n)));
+                    blocks.push(Ok(self.paragraph(n, table)));
                     bare = !n.children().any(|k| k.is_element());
                 }
                 "tbl" => {
@@ -820,29 +1006,122 @@ impl<'s> Body<'s> {
             }),
         }
         out.push_str("</td>");
+        evidence.take(cell.node);
+        self.ledger.accept(&evidence);
         Ok(())
     }
 
     /// `w:tblW` or `w:tcW`; nothing when it says no more than the columns do.
-    fn width(&self, n: Node, columns: Option<i64>) -> Option<String> {
+    fn width(&self, n: Node, columns: Option<i64>, evidence: &mut Evidence) -> Option<String> {
         let raw = Ledger::look(n, "w").unwrap_or("0");
         let (kind, value) = match raw.strip_suffix('%') {
-            Some(percent) => ("pct", percent.parse::<f64>().ok().map(|p| (p * 50.0) as i64)),
+            Some(percent) => (
+                "pct",
+                percent.parse::<f64>().ok().and_then(|p| {
+                    let scaled = p * 50.0;
+                    (scaled.is_finite() && (scaled - scaled.round()).abs() < 1e-8)
+                        .then_some(scaled.round() as i64)
+                }),
+            ),
             None => (Ledger::look(n, "type").unwrap_or("dxa"), twips(raw)),
         };
         let said = match (kind, value) {
             ("auto" | "nil", _) | (_, Some(0)) => None,
             ("dxa", Some(w)) if Some(w) == columns => None,
             ("dxa", Some(w @ 1..)) => Some(format!("width:{}", Points(w))),
-            ("pct", Some(w @ 5..50_000)) => Some(format!(
-                "width:{}%",
-                Points((w + 2) / 5 * 2).to_string().trim_end_matches("pt")
-            )),
+            // AIM's width grammar allows tenths of a percent. A finer Word
+            // value stays in the package and is listed as unrepresented.
+            ("pct", Some(w @ 5..50_000)) if w % 5 == 0 => {
+                Some(format!("width:{}%", Points(w / 5 * 2).to_string().trim_end_matches("pt")))
+            }
             _ => return None, // stays listed
         };
-        self.ledger.value(n, "w");
-        self.ledger.value(n, "type");
+        evidence.carried_attribute(n, "w");
+        evidence.carried_attribute(n, "type");
         said
+    }
+}
+
+pub fn projected_text(node: Node) -> (String, Vec<char>) {
+    let raw: String = node.children().filter(|c| c.is_text()).filter_map(|c| c.text()).collect();
+    let xml = "http://www.w3.org/XML/1998/namespace";
+    let raw = if node.attribute((xml, "space")) == Some("preserve") {
+        &raw
+    } else {
+        raw.trim_matches([' ', '\t', '\n', '\r'])
+    };
+    let changed = raw.chars().filter(|&c| matches!(c, '\n' | '\r') || aim::forbidden(c)).collect();
+    (raw.replace(['\n', '\r'], " ").replace(aim::forbidden, ""), changed)
+}
+
+fn unfolded<'a, 'i: 'a>(holder: Node<'a, 'i>, out: &mut Vec<Node<'a, 'i>>) {
+    for (child, name) in kids(holder) {
+        if OPENED.contains(&name) {
+            unfolded(child, out);
+        } else {
+            out.push(child);
+        }
+    }
+}
+
+pub fn original_blocks<'a, 'i: 'a>(doc: &'a Document<'i>) -> Vec<(&'a str, Node<'a, 'i>)> {
+    let mut result = Vec::new();
+    if let Some(body) = kid(doc.root_element(), "body") {
+        unfolded(body, &mut result);
+    }
+    result
+        .into_iter()
+        .filter_map(|n| match n.tag_name().name() {
+            tag @ ("p" | "tbl") => Some((tag, n)),
+            _ => None,
+        })
+        .collect()
+}
+
+pub fn word_text_nodes<'a, 'i: 'a>(p: Node<'a, 'i>) -> Vec<Node<'a, 'i>> {
+    let mut runs = Vec::new();
+    unfolded(p, &mut runs);
+    let mut text = Vec::new();
+    for r in runs.into_iter().filter(|n| n.tag_name().name() == "r") {
+        unfolded(r, &mut text);
+    }
+    text.retain(|n| {
+        matches!(
+            n.tag_name().name(),
+            "t" | "delText" | "tab" | "softHyphen" | "noBreakHyphen" | "br" | "cr"
+        )
+    });
+    text
+}
+
+pub fn table_paragraphs<'a, 'i: 'a>(table: Node<'a, 'i>, out: &mut Vec<Node<'a, 'i>>) {
+    let mut rows = Vec::new();
+    unfolded(table, &mut rows);
+    for row in rows.into_iter().filter(|n| n.has_tag_name("tr")) {
+        let mut cells = Vec::new();
+        unfolded(row, &mut cells);
+        for c in cells.into_iter().filter(|n| n.has_tag_name("tc")) {
+            let continued = kid(c, "tcPr")
+                .and_then(|p| kid(p, "vMerge"))
+                .is_some_and(|m| Ledger::look(m, "val") != Some("restart"));
+            if continued {
+                continue;
+            }
+            let mut blocks = Vec::new();
+            unfolded(c, &mut blocks);
+            blocks.retain(|b| matches!(b.tag_name().name(), "tbl" | "p"));
+            if matches!(&blocks[..], [.., prev, last] if prev.has_tag_name("tbl") && last.has_tag_name("p") && !last.children().any(|n| n.is_element()))
+            {
+                blocks.pop();
+            }
+            for b in blocks {
+                if b.has_tag_name("p") {
+                    out.push(b);
+                } else {
+                    table_paragraphs(b, out);
+                }
+            }
+        }
     }
 }
 
@@ -878,7 +1157,8 @@ impl Ids {
             let hash = sha256(format!("{} {}", self.file, self.n).as_bytes());
             let sign =
                 |i: usize| char::from(SIGNS[usize::from(hash[i]) % if i == 0 { 26 } else { 36 }]);
-            let id: String = (0..4).map(sign).collect();
+            let length = if self.given.len() < 100_000 { 4 } else { 5 };
+            let id: String = (0..length).map(sign).collect();
             if self.given.insert(id.clone()) {
                 return id;
             }
@@ -905,10 +1185,17 @@ pub fn import(data: &[u8]) -> Result<(String, Report)> {
         Some(rels) => target(rels, "/officeDocument", "")?,
         None => None,
     };
-    let Some(main) = main else { return fail("no Word document in the package") };
-    let Some(body) = part(&main, "read")? else { return fail(format!("{main} is missing")) };
+    let Some(main) = main else { return fail("WORD_INPUT: no Word document in the package") };
+    let Some(body) = part(&main, "read")? else {
+        return fail(format!("WORD_INPUT: {main} is missing"));
+    };
     let (folder, file) = main.rsplit_once('/').unwrap_or(("", &main));
-    let rels = part(&format!("{folder}/_rels/{file}.rels"), "for finding parts")?;
+    let rels_path = if folder.is_empty() {
+        format!("_rels/{file}.rels")
+    } else {
+        format!("{folder}/_rels/{file}.rels")
+    };
+    let rels = part(&rels_path, "for finding parts")?;
     let mut related = |kind, state| -> Result<Option<String>> {
         let name = rels.as_ref().map(|r| target(r, kind, folder)).transpose()?.flatten();
         name.map_or(Ok(None), |n| part(&n, state))
@@ -933,36 +1220,52 @@ pub fn import(data: &[u8]) -> Result<(String, Report)> {
     let ledger = Ledger::of(&doc)?;
     let root = doc.root_element();
     if !ours(root) || root.tag_name().name() != "document" {
-        return fail(format!("{main} is no Word document"));
+        return fail(format!("WORD_INPUT: {main} is no Word document"));
     }
     ledger.take(root);
     let converter = Body { styles: &styles, ledger: &ledger, used: RefCell::default() };
     let mut ids = Ids::of(data);
     let mut blocks = String::new();
+    let mut map = Vec::new();
     for (n, name) in kid(root, "body").map(|b| converter.inside(b)).unwrap_or_default() {
-        match name {
-            "p" => converter.paragraph(n).write(Some(&ids.next()), &mut blocks),
-            "tbl" => converter.table(n, Some(&ids.next()), &mut blocks)?,
-            _ => continue,
+        if !matches!(name, "p" | "tbl") {
+            continue;
         }
+        let id = ids.next();
+        match name {
+            "p" => converter.paragraph(n, None).write(Some(&id), &mut blocks),
+            _ => converter.table(n, Some(&id), &mut blocks)?,
+        }
+        map.push((id, n.id().get_usize()));
         blocks.push('\n');
     }
     let (rules, used) = styles.rules(&converter.used.borrow());
-    let unused = |(i, s): (usize, &Style)| (!used.contains(&i)).then_some(s.node);
-    for id in styles.list.iter().enumerate().filter_map(unused) {
-        sheet.get_node(id).inspect(|n| sheet_ledger.forget(*n));
+    sheet_ledger.accept(&styles.default_evidence);
+    for (i, style) in styles.list.iter().enumerate() {
+        if used.contains(&i) {
+            sheet_ledger.accept(&style.evidence);
+        }
     }
-    ledger.close(&doc, &mut report);
-    sheet_ledger.close(&sheet, &mut report);
+    ledger.close(&doc, "document", &mut report);
+    sheet_ledger.close(&sheet, "styles", &mut report);
 
     let mut title = String::new();
     if let Some(core) = &core {
         let core = Document::parse(core)?;
-        let node = core.descendants().find(|n| n.tag_name().name() == "title");
-        aim::text(
-            &node.and_then(|n| n.text()).unwrap_or_default().replace(char::is_control, " "),
-            &mut title,
-        );
+        let core_ledger = Ledger::of(&core)?;
+        core_ledger.take(core.root_element());
+        if let Some(node) = core.descendants().find(|n| n.tag_name().name() == "title") {
+            let raw = node.text().unwrap_or_default();
+            aim::text(&raw.replace(char::is_control, " "), &mut title);
+            core_ledger.take(node);
+            for parent in node.ancestors().skip(1).filter(Node::is_element) {
+                core_ledger.open(parent);
+            }
+            for c in raw.chars().filter(|c| c.is_control()) {
+                core_ledger.replaced_character(node, c);
+            }
+        }
+        core_ledger.close(&core, "core", &mut report);
     }
     let mut out = String::with_capacity(blocks.len() + rules.len() + 1000);
     out.push_str("<!doctype html>\n<html data-aim=\"0.6\">\n<head>\n<meta charset=\"utf-8\">\n");
@@ -972,18 +1275,51 @@ pub fn import(data: &[u8]) -> Result<(String, Report)> {
     aim::attribute("content", POLICY, &mut out);
     let _ = write!(
         out,
-        ">\n<style id=\"styles\">\n{rules}</style>\n</head>\n<body>\n<main>\n{blocks}</main>\n</body>\n</html>\n"
+        ">\n<style id=\"styles\">\n{rules}</style>\n</head>\n<body>\n<main>\n{blocks}</main>\n"
     );
+    out.push_str("</body>\n</html>\n");
+    let (fresh, _) = crate::export(&out)?;
+    crate::oracle::check(&package, &fresh, &report)?;
+    out.truncate(out.len() - "</body>\n</html>\n".len());
+    let first = format!(
+        "<html data-aim=\"0.6\">\n<title>{title}</title>\n<style id=\"styles\">\n{rules}</style>\n<main>\n{blocks}</main>\n"
+    );
+    // first.html contains hash lines, so the opening html tag has no closing tag there.
+    out.push_str(&source::keep(&package, data, &first, &main, &map)?);
+    out.push_str("</body>\n</html>\n");
+    if out.len() > aim::MOST_SOURCE {
+        return fail("AIM_LIMIT: output exceeds the file limit");
+    }
     Ok((out, report))
 }
 
+pub fn document_part(package: &Package) -> Result<String> {
+    let rels = package.text("_rels/.rels")?.unwrap_or_default();
+    target(&rels, "/officeDocument", "")?
+        .ok_or_else(|| Error("WORD_MAIN: missing relationship".into()))
+}
+
 /// The part that a relationship of this kind leads to.
-fn target(rels: &str, kind: &str, folder: &str) -> Result<Option<String>> {
+pub(crate) fn target(rels: &str, kind: &str, folder: &str) -> Result<Option<String>> {
     let doc = Document::parse(rels).map_err(Error::from)?;
-    let found = doc.descendants().find(|n| n.attribute("Type").is_some_and(|t| t.ends_with(kind)));
-    Ok(found.and_then(|n| n.attribute("Target")).map(|t| match t.strip_prefix('/') {
-        Some(whole) => whole.to_owned(),
-        None if folder.is_empty() => t.trim_start_matches("./").to_owned(),
-        None => format!("{folder}/{t}"),
-    }))
+    let found = doc.root_element().children().find(|n| {
+        n.has_tag_name("Relationship")
+            && n.attribute("Type").is_some_and(|t| t.ends_with(kind))
+            && n.attribute("TargetMode") != Some("External")
+    });
+    let Some(uri) = found.and_then(|n| n.attribute("Target")) else { return Ok(None) };
+    let mut path: Vec<_> = if uri.starts_with('/') {
+        Vec::new()
+    } else {
+        folder.split('/').filter(|x| !x.is_empty()).collect()
+    };
+    for piece in uri.trim_start_matches('/').split('/') {
+        match piece {
+            "." => {}
+            ".." if path.pop().is_some() => {}
+            ".." | "" => return fail("WORD_RELATIONSHIP: invalid part target"),
+            _ => path.push(piece),
+        }
+    }
+    Ok(Some(path.join("/")))
 }

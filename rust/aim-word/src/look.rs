@@ -1,7 +1,11 @@
 //! How text looks: read from Word XML or from declarations, written as either.
-use crate::{aim, ledger::Ledger, tables::UNDERLINES};
+use crate::{
+    aim,
+    ledger::{Evidence, Ledger},
+    tables::UNDERLINES,
+};
 use roxmltree::Node;
-use std::{fmt::Write, sync::Arc};
+use std::sync::Arc;
 
 pub type Colour = [u8; 3];
 
@@ -83,31 +87,48 @@ impl Look {
         out
     }
 
-    /// Word turns bold and italic round when a paragraph style and a character style both set
-    /// them (ECMA-376, part 1, 17.7.3); everything else just wins.
-    pub fn styled(&self, character: &Self, defaults: &Self) -> Self {
-        let mut out = self.under(character);
-        let toggle = |all: Option<bool>, p: Option<bool>, c: Option<bool>| {
-            Some(all == Some(true) || (p == Some(true)) != (c == Some(true)))
+    /// Style-layer true toggles the inherited state. False leaves the state alone.
+    pub fn styled(&self, style: &Self) -> Self {
+        let mut out = self.under(style);
+        let toggle = |base, own| match own {
+            Some(true) => Some(base != Some(true)),
+            _ => base,
         };
-        out.bold = toggle(defaults.bold, self.bold, character.bold);
-        out.italic = toggle(defaults.italic, self.italic, character.italic);
+        out.bold = toggle(self.bold, style.bold);
+        out.italic = toggle(self.italic, style.italic);
         out
+    }
+
+    /// Word style declarations which produce this absolute appearance over `base`.
+    pub fn style_delta(&self, base: &Self) -> Self {
+        let mut delta = self.without(base);
+        let change = |a, b| ((a == Some(true)) != (b == Some(true))).then_some(true);
+        delta.bold = change(self.bold, base.bold);
+        delta.italic = change(self.italic, base.italic);
+        delta
     }
 
     // ------------------------------------------------------------------ Word
 
     /// One property of `w:rPr`. What does not fit stays unmarked, and so is listed.
-    pub fn read(&mut self, n: Node, ledger: &Ledger, theme: &[Option<Arc<str>>; 2]) {
+    pub fn read(&mut self, n: Node, ledger: &mut Evidence, theme: &[Option<Arc<str>>; 2]) {
         let val = Ledger::look(n, "val");
         match n.tag_name().name() {
-            "b" => self.bold = Some(on(n, ledger)),
-            "i" => self.italic = Some(on(n, ledger)),
+            "b" | "i" => {
+                let Some(active) = on(val) else { return };
+                if n.tag_name().name() == "b" {
+                    self.bold = Some(active);
+                } else {
+                    self.italic = Some(active);
+                }
+                ledger.take(n);
+                ledger.carried_attribute(n, "val");
+            }
             "sz" => {
                 if let Some(size) =
                     val.and_then(|v| v.parse().ok()).filter(|s| (2..=3276).contains(s))
                 {
-                    ledger.value(n, "val");
+                    ledger.carried_attribute(n, "val");
                     self.size = Some(size);
                 }
             }
@@ -117,17 +138,17 @@ impl Look {
                     other => other.and_then(hex).map(Some),
                 };
                 if colour.is_some() {
-                    ledger.value(n, "val");
+                    ledger.carried_attribute(n, "val");
                     self.colour = colour;
                 }
             }
             "u" => {
                 let kind = UNDERLINES.iter().find(|(_, word)| Some(*word) == val).map(|u| u.0);
                 if let Some(kind) = kind.or((val == Some("none")).then_some("none")) {
-                    ledger.value(n, "val");
+                    ledger.carried_attribute(n, "val");
                     let colour = Ledger::look(n, "color");
                     if colour == Some("auto") || colour.and_then(hex).is_some() {
-                        ledger.value(n, "color");
+                        ledger.carried_attribute(n, "color");
                     }
                     self.underline = Some(Underline { kind, colour: colour.and_then(hex) });
                 }
@@ -135,7 +156,9 @@ impl Look {
             "rFonts" => {
                 let mut fonts = [None, None];
                 for (font, key) in fonts.iter_mut().zip(["ascii", "hAnsi"]) {
-                    let named = Ledger::look(n, &format!("{key}Theme"));
+                    let named = Ledger::look(n, &format!("{key}Theme")).filter(|v| {
+                        matches!(*v, "majorAscii" | "majorHAnsi" | "minorAscii" | "minorHAnsi")
+                    });
                     let major = usize::from(named.is_some_and(|t| t.starts_with("major")));
                     *font = match named.and_then(|_| theme[major].clone()) {
                         Some(name) => Some((name, format!("{key}Theme"))),
@@ -143,12 +166,12 @@ impl Look {
                     };
                 }
                 let [Some((name, key)), other] = fonts else { return };
-                if name.is_empty() || name.chars().any(|c| c < ' ') {
+                if name.len() > 4096 || name.is_empty() || name.chars().any(|c| c < ' ') {
                     return;
                 }
-                ledger.value(n, &key);
+                ledger.carried_attribute(n, &key);
                 if let Some((_, key)) = other.filter(|o| o.0 == name) {
-                    ledger.value(n, &key);
+                    ledger.carried_attribute(n, &key);
                 }
                 self.font = Some(name);
             }
@@ -157,7 +180,7 @@ impl Look {
     }
 
     /// `w:rPr` with this in it, in the order of the schema; nothing when nothing is said.
-    pub fn word(&self, style: Option<&str>, out: &mut String) {
+    pub fn word(&self, style: Option<&str>, out: &mut impl crate::xml::Output) {
         let start = out.len();
         out.push_str("<w:rPr>");
         let empty = out.len();
@@ -201,9 +224,14 @@ impl Look {
     /// One declaration. False when it is none of these.
     pub fn set(&mut self, name: &str, value: &str) -> bool {
         match (name, value) {
-            ("font-family", v) => self.font = Some(aim::unquote(v).into()),
+            ("font-family", v) => match aim::css_text(v) {
+                Some(font) if !font.is_empty() => self.font = Some(font.into()),
+                _ => return false,
+            },
             ("font-size", v) => match points(v) {
-                Some(twips) if twips > 0 => self.size = Some((twips / 10) as u16),
+                Some(twips) if (20..=32760).contains(&twips) && twips % 10 == 0 => {
+                    self.size = Some((twips / 10) as u16)
+                }
                 _ => return false,
             },
             ("font-weight", "bold" | "normal") => self.bold = Some(value == "bold"),
@@ -223,7 +251,13 @@ impl Look {
                 let (kind, colour) = v.split_once(' ').unwrap_or((v, ""));
                 let known = UNDERLINES.iter().map(|u| u.0).chain(["none"]).find(|k| *k == kind);
                 let Some(kind) = known else { return false };
-                let colour = colour.strip_prefix('#').and_then(hex);
+                let colour = if colour.is_empty() {
+                    None
+                } else if let Some(c) = colour.strip_prefix('#').and_then(hex) {
+                    Some(c)
+                } else {
+                    return false;
+                };
                 self.underline = Some(Underline { kind, colour });
             }
             _ => return false,
@@ -270,9 +304,12 @@ impl Look {
 }
 
 /// A switch of Word: there without a value means on.
-fn on(n: Node, ledger: &Ledger) -> bool {
-    ledger.take(n);
-    !matches!(ledger.value(n, "val"), Some("0" | "false" | "off" | "none"))
+fn on(value: Option<&str>) -> Option<bool> {
+    match value {
+        None | Some("1" | "true" | "on") => Some(true),
+        Some("0" | "false" | "off") => Some(false),
+        _ => None,
+    }
 }
 
 pub fn hex(text: &str) -> Option<Colour> {

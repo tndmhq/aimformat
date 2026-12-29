@@ -1,11 +1,10 @@
 //! Lines around cells: read from Word XML or from declarations, written as either.
 use crate::{
     aim,
-    ledger::Ledger,
+    ledger::{Evidence, Ledger},
     look::{Colour, Hex, hex},
 };
 use roxmltree::Node;
-use std::fmt::Write;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Line {
@@ -37,34 +36,41 @@ pub struct Borders(pub [Option<Line>; 6]);
 
 impl Borders {
     /// `w:tblBorders` or `w:tcBorders`.
-    pub fn read(n: Node, ledger: &Ledger) -> Self {
+    pub fn read(n: Node, ledger: &mut Evidence, cell: bool) -> Self {
         let mut out = Self::default();
         ledger.take(n);
-        for edge in n.children().filter(Node::is_element) {
+        for edge in n.children().filter(|&n| crate::word::ours(n)) {
             let name = edge.tag_name().name();
             let Some(i) = SIDES.iter().position(|s| s.1 == name || s.2 == name) else { continue };
-            ledger.take(edge);
+            if cell && i >= 4 {
+                continue;
+            }
             let val = Ledger::look(edge, "val").unwrap_or("nil");
             let kind = KINDS.iter().find(|k| k.1 == val || k.0 == val).map(|k| k.0);
-            if kind.is_some() {
-                ledger.value(edge, "val"); // else drawn as a plain line, and listed
-            }
-            let eighths = Ledger::look(edge, "sz").and_then(|v| v.parse().ok()).unwrap_or(4);
-            if (2..=96).contains(&eighths) || kind == Some("none") {
-                ledger.value(edge, "sz");
-            }
+            let Some(kind) = kind else {
+                continue;
+            };
+            let eighths = match Ledger::look(edge, "sz") {
+                None => 4,
+                Some(value) => match value.parse() {
+                    Ok(n @ 2..=96) => n,
+                    _ if kind == "none" => 0,
+                    _ => continue,
+                },
+            };
+            ledger.take(edge);
+            ledger.carried_attribute(edge, "val");
+            ledger.carried_attribute(edge, "sz");
             let colour = Ledger::look(edge, "color").and_then(hex);
             if colour.is_some() || Ledger::look(edge, "color") == Some("auto") {
-                ledger.value(edge, "color");
+                ledger.carried_attribute(edge, "color");
             }
             if Ledger::look(edge, "space") == Some("0") {
-                ledger.value(edge, "space");
+                ledger.carried_attribute(edge, "space");
             }
             out.0[i] = Some(match kind {
-                Some("none") => Line { kind: "none", eighths: 0, colour: None },
-                kind => {
-                    Line { kind: kind.unwrap_or("solid"), eighths: eighths.clamp(2, 96), colour }
-                }
+                "none" => Line { kind: "none", eighths: 0, colour: None },
+                kind => Line { kind, eighths, colour },
             });
         }
         out
@@ -109,7 +115,7 @@ impl Borders {
         side.is_some()
     }
 
-    pub fn word(&self, tag: &str, cell: bool, out: &mut String) {
+    pub fn word(&self, tag: &str, cell: bool, out: &mut impl crate::xml::Output) {
         let sides = if cell { 4 } else { 6 };
         if self.0[..sides].iter().all(Option::is_none) {
             return;
@@ -150,22 +156,29 @@ impl Line {
         let width: f64 = words.next()?.strip_suffix("pt")?.parse().ok()?;
         let kind = words.next()?;
         let kind = KINDS.iter().find(|k| k.0 == kind)?.0;
-        let colour = words.next().and_then(|c| c.strip_prefix('#')).and_then(hex);
-        Some(Self { kind, eighths: (width * 8.0).round().clamp(2.0, 96.0) as u16, colour })
+        let colour = match words.next() {
+            Some(c) => Some(hex(c.strip_prefix('#')?)?),
+            None => None,
+        };
+        let eighths = width * 8.0;
+        if words.next().is_some() || !(2.0..=96.0).contains(&eighths) || eighths.fract() != 0.0 {
+            return None;
+        }
+        Some(Self { kind, eighths: eighths as u16, colour })
     }
 }
 
 /// Shading as a plain colour: `Some(None)` says that there is none.
-pub fn shading(n: Node, ledger: &Ledger) -> Option<Option<Colour>> {
+pub fn shading(n: Node, ledger: &mut Evidence) -> Option<Option<Colour>> {
     let fill = Ledger::look(n, "fill").unwrap_or("auto");
     let colour = hex(fill);
     if colour.is_none() && fill != "auto" {
         return None;
     }
-    ledger.value(n, "fill");
+    ledger.carried_attribute(n, "fill");
     if matches!(Ledger::look(n, "val"), Some("clear" | "nil")) {
-        ledger.value(n, "val"); // a pattern stays listed
-        ledger.value(n, "color");
+        ledger.carried_attribute(n, "val"); // a pattern stays listed
+        ledger.carried_attribute(n, "color");
     }
     Some(colour)
 }
