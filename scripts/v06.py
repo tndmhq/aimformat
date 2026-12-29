@@ -551,7 +551,13 @@ def main(argv: list[str]) -> int:
     bad = 0
     if command == "fill":
         for path in files:
-            path.write_text(fill(path.read_text("utf-8")), "utf-8")
+            try:
+                filled = fill(path.read_text("utf-8"))
+            except (ValueError, KeyError) as exc:
+                print(f"{path.name}: {exc}")
+                bad += 1
+                continue
+            path.write_text(filled, "utf-8")
     elif command == "check":
         for path in files or sorted(FIXTURES.glob("*.aim")):
             check = Check(path.read_text("utf-8"))

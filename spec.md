@@ -6,9 +6,9 @@ styles, numbering, sections, headers, notes, fields, tracked changes,
 comments. A 0.5 document is not a 0.6 document. `aim upgrade` converts it
 once, and [section 20](#20-what-became-of-05) says what becomes of each part.
 
-The toolkit in this repository still reads and writes version 0.5, whose text
-is in [`docs/spec-0.5.md`](docs/spec-0.5.md). Until it moves, three things
-keep this draft honest: the closed tables in
+The toolkit provides the 0.6 reader, checker, styles, addresses and text stories
+in `src/aimformat/v06/`. The existing editing API implements version 0.5, whose
+text is in [`docs/spec-0.5.md`](docs/spec-0.5.md). Three things keep this draft honest: the closed tables in
 [`src/aimformat/registry-0.6.json`](src/aimformat/registry-0.6.json), from
 which [Appendix A](#appendix-a-the-closed-tables) is made; ten example
 documents in [`tests/fixtures/v06/`](tests/fixtures/v06/), each with wrong
@@ -207,6 +207,11 @@ SHA-256 of the text made of the file's SHA-256 in lower-case hexadecimal, a
 space and n in decimal, starting at 1. The first byte modulo 26 gives a letter
 from `a` to `z`. Each of the next three bytes modulo 36 gives one character
 from `a` to `z`, then `0` to `9`. Skip an id already taken and try the next n.
+Reserved ids are taken before generation starts. When every id of the current
+length is taken, increase the length by one, initially from four to five.
+Use that many digest bytes. Beyond 32 bytes, append SHA-256 of the same input
+followed by a space and a chunk number starting at 1. The maximum length is 64;
+exhausting it is a named refusal. The index keeps increasing across lengths.
 Give ids in the order in which the finished document names them. An id
 identifies a block only within one document and its history. Compare two
 documents by id only when both begin with the same baseline. Otherwise compare
@@ -1062,6 +1067,9 @@ agent's proposal are the same thing.
 | `split` | `in`, and `on` | after those words a new paragraph begins; with `pos="0"` before the first word |
 | `format` | `of`, and the new `as`, `class`, `style`, `dir`, `data-look`; or `in`, and the words in their new marks | the thing looks like that |
 
+A split inserts only a paragraph mark. It preserves every character, including
+a space immediately after the quoted words; joining the parts restores it.
+
 A row, a column or a cell in `of` or `after` comes with its first words in `on`
 ([section 3](#3-ids-and-addresses)); before the first row or column, `r0` or
 `c0`, there are none.
@@ -1375,8 +1383,7 @@ titles of those parts.
 change; a corrected one gets a number of its own, `0.6.1`. Rules made by a
 version that the tool does not know cannot be checked and count as an error
 until they are made again (`S006`) **[designed here]**. The procedure is the
-function `engine_css` of [`scripts/v06.py`](scripts/v06.py), until the toolkit
-has it, and its results are in the ten documents of the test set.
+function `engine_css` of [`src/aimformat/v06/engine.py`](src/aimformat/v06/engine.py), and its results are in the ten documents of the test set.
 
 The rules are on one line and hold only what this document needs: nothing about
 tables in a document without one. Classes and the words of `data-look` are
@@ -1576,7 +1583,8 @@ both deleted and inserted words, and uses the list numbering of the body
 before the decisions. A note or text box that only a pending change brings has
 empty `text`. A note's `mark` is its sign, and other stories have an empty
 `mark`. Include computed numbers and field results. Fields needing pages, a
-clock or a file name use the stored result.
+clock or a file name use the stored result. Outside the body, a `SEQ` field
+keeps its stored result and does not change the body sequence counter.
 
 ## 19. Files, slides, conformance
 
@@ -2451,6 +2459,8 @@ Functions in it: `url`, `var`, `calc`, `min`, `max`, `clamp`, `rgb`, `rgba`, `hs
 
 | Limit on | Is |
 | --- | --- |
+| elements in a file | 2 million |
+| characters in a block | 4 million |
 | file | 256 MiB |
 | picture | 64 MiB decoded |
 | pixels of a picture | 100 million |

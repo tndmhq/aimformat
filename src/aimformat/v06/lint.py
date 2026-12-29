@@ -626,17 +626,21 @@ class Check:
             return
         for code, _, message in notes:
             self.say("X008", node.line, f"{code} {message}")
+        if inline(tree.kids) != body[1]:
+            self.say("X008", node.line, "HTML block must equal its serialized tree")
         usable = can_be_used(tree)
         for n in list(tree.walk())[1:]:
             inside = "svg" in {u.tag for u in ancestors(n)}
             tags = sec["svg_elements" if inside else "html_block_elements"]
             names = {*sec["html_block_attributes"], *sec["svg_attributes"]}
-            if n.tag not in tags and n.tag != "style":
+            if (n.tag not in tags and n.tag != "style") or (inside and n.tag == "style"):
                 self.say("X008", node.line, f"<{n.tag}>")
             for a in n.attrs.keys() - names:
                 self.say("X008", node.line, f"{a} on <{n.tag}>")
             if bad := outside(n, usable):
                 self.say("X008", node.line, bad)
+            if n.tag == "style" and "<" in n.raw:
+                self.say("X008", node.line, "raw style text contains <; use a CSS escape")
             css = n.raw if n.tag == "style" else n.get("style")
             if bad := refused_css(css):
                 self.say("X008", node.line, f"in CSS: {bad}")
@@ -692,6 +696,8 @@ class Check:
                 i -= 1
             if holder is None or not i or members[i - 1] is not holder:
                 self.say("S044", note.line, f"{key} does not follow the block of its mark")
+        if list(marks) != list(notes):
+            self.say("S044", 0, "notes must stand in the order of their marks")
         page_parts = {n.get("id") for n in doc.entries("section")}
         named = set()
         for rule in [r for r in doc.styles.rules if r.kind == "page"]:
@@ -769,6 +775,9 @@ class Check:
         if block is None or self.proposed_in(block):
             missing = block is not None or address.split(" ")[0] not in self.doc.ids
             self.say("R003" if missing else "R006", n.line, address)
+            return None
+        if holds_blocks(block) or block.tag in ("table", "tr", "header", "footer"):
+            self.say("R006", n.line, f"{address}: choose a text block")
             return None
         return self.locate(n, text_of(block), words, nth, pos)
 
@@ -1107,6 +1116,9 @@ class Check:
     def whole_thing(self, n: Node, kind: str, full: dict[str, str]) -> None:
         """delete, move, join, format with ``of``."""
         doc, block = self.doc, self.doc.at(n.get("of"))
+        if block is not None and block.tag not in (*FLOW, "tr", "td", "hr"):
+            self.say("R006", n.line, "choose a block, row, column or cell")
+            return
         if n.kids:
             self.say("P020", n.line, f"{kind} of a thing holds nothing")
         things = self.row_of_things(n)
@@ -1241,6 +1253,9 @@ class Check:
         block, seen = self.doc.at(address), self.seen_after(base, address)
         if block is None or seen is None:
             self.say("P022" if base is not None else "P008", n.line, f"{address}: no text there")
+            return
+        if holds_blocks(block) or block.tag in ("table", "tr", "header", "footer"):
+            self.say("R006", n.line, f"{address}: choose a text block")
             return
         if ("pos" in n.attrs) != (not old):
             self.say("R008", n.line, "words to quote" if old else "no words and no number")
@@ -1406,6 +1421,9 @@ class Check:
             inner = symbol.elements()
             if [n.tag for n in inner] == ["image"]:
                 kind, _, code = inner[0].get("href").partition(";base64,")
+                if not kind.startswith("data:"):
+                    self.say("X009", symbol.line, "picture href must start with data:")
+                    continue
                 kind = kind.removeprefix("data:")
                 if kind not in sec["image_types"]:
                     self.say("V009", symbol.line, kind[:40])
@@ -1500,6 +1518,8 @@ class Check:
         for line in filter(None, doc.script("aim-embeddings+jsonl").split("\n")):
             try:
                 entry = json.loads(line)
+                if json_line(entry) != line:
+                    self.say("M003", 0, "embedding must be canonical JSON")
                 block, stated = doc.at(entry["block"]), entry["text_hash"]
             except UNREADABLE as e:
                 self.say("M003", 0, f"embedding: {e}")
@@ -1985,7 +2005,17 @@ def field_error(code: str) -> str:
 
 def fill(text: str) -> str:
     """Canonical form, the rules for browsers, the outline and the last hash."""
-    doc = Document(canonical(Document(text)))
+    original = Document(text)
+    try:
+        for rule in original.styles.rules:
+            if rule.kind == "page" and any(k == "size" and v != rule.get(k) for k, v in rule.decls):
+                raise ValueError("invalid page size")
+        engine_css(original)
+    except (ValueError, KeyError) as exc:
+        raise Broken(
+            f"browser rules cannot be made: {exc}; correct the style or page setup"
+        ) from exc
+    doc = Document(canonical(original))
     part = doc.part("style", "aim-engine")
     if part is not None:
         part.raw = engine_css(doc)

@@ -15,8 +15,9 @@ the pointer in `CLAUDE.md`.)
 
 `aimformat` — the open `.aim` document format: an AI-native format where AI
 proposals and human accept/reject are first-class file primitives. This repo
-holds the **spec (v0.6 draft, [`spec.md`](spec.md); the toolkit still
-implements [`docs/spec-0.5.md`](docs/spec-0.5.md))**, the Python SDK +
+holds the **spec (v0.6 draft, [`spec.md`](spec.md); the existing editing API implements [`docs/spec-0.5.md`](docs/spec-0.5.md),
+while `src/aimformat/v06/` provides the 0.6 reader, checker, styles, addresses
+and text stories)**, the Python SDK +
 verifier + CLI (`src/aimformat/`), the MCP server (`aim mcp`, extra
 `[mcp]`), the Agent Skill (`skills/aimformat/`), the conformance suite, and
 the developer docs; the reference viewer is planned. Open design questions

@@ -429,8 +429,14 @@ def length_key(value: str) -> float:
     return length(value, signed=True)
 
 
-def computed_style(styles: Styles, node: Node) -> dict[str, str]:
+TablePositions = dict[Node, tuple[dict[Node, tuple[int, int]], int, int]]
+
+
+def computed_style(
+    styles: Styles, node: Node, tables: TablePositions | None = None
+) -> dict[str, str]:
     """Compute the properties of an element in the cascade of §4.4."""
+    tables = {} if tables is None else tables
     out: dict[str, str] = {}
     for element in [*reversed(list(ancestors(node))), node]:
         own = {key: rule["initial"] for key, rule in PROPS.items()}
@@ -438,7 +444,7 @@ def computed_style(styles: Styles, node: Node) -> dict[str, str]:
         if element.tag == "p" or element.tag in ("td", "aside") and not holds_blocks(element):
             _layer(own, styles.of("p"), styles)
         if element.tag in (*PARAGRAPHS, "td", "aside"):
-            for part in _cell_layers(styles, element):
+            for part in _cell_layers(styles, element, tables):
                 _layer(own, part, styles)
         if element.tag in PARAGRAPHS and element.tag != "p":
             _layer(own, styles.of(element.tag), styles)
@@ -456,7 +462,7 @@ def computed_style(styles: Styles, node: Node) -> dict[str, str]:
     return out
 
 
-def _cell_layers(styles: Styles, element: Node) -> Iterator[dict[str, str]]:
+def _cell_layers(styles: Styles, element: Node, tables: TablePositions) -> Iterator[dict[str, str]]:
     # Import here because the grid reads row and cell declarations.
     from .content import grid
 
@@ -471,13 +477,19 @@ def _cell_layers(styles: Styles, element: Node) -> Iterator[dict[str, str]]:
     if rule is None:
         return
     parts = {part.head: part.good for part in rule.inner}
-    positions, rows, columns = grid(table)
-    row, col = next((position for position, item in positions.items() if item is cell), (0, 0))
+    if table not in tables:
+        positions, rows, columns = grid(table)
+        origins: dict[Node, tuple[int, int]] = {}
+        for position, item in positions.items():
+            origins.setdefault(item, position)
+        tables[table] = origins, len(rows), columns
+    origins, row_count, columns = tables[table]
+    row, col = origins.get(cell, (0, 0))
     if not row:
         return
     looks = set(table.get("data-look").split())
     first_row = row == 1 and "first-row" in looks
-    last_row = row == len(rows) and "last-row" in looks and not first_row
+    last_row = row == row_count and "last-row" in looks and not first_row
     first_col = col == 1 and "first-column" in looks
     last_col = col + cell.number("colspan") - 1 == columns and "last-column" in looks
     use = {"all"}

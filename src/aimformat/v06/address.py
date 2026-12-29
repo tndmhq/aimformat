@@ -174,6 +174,8 @@ def resolve_address(
     if isinstance(last, AddressError):
         return last
     if whole or (on is None and not (n or pos or end is not None or end_pos or end_n)):
+        if any(p.node.tag not in (*FLOW, "tr", "td", "hr", "aim-change") for p in (first, last)):
+            return AddressError("R006", "choose a block, row, column or cell")
         for p, quote, name in (
             ((first, on, "on"), (last, end, "end")) if to else ((first, on, "on"),)
         ):

@@ -17,6 +17,7 @@ from .content import (
     shown_number,
     shown_reference,
     text_of,
+    wrap,
 )
 from .registry import HEADINGS, MARK, PARAGRAPHS
 from .styles import list_use
@@ -175,7 +176,7 @@ class _Stories:
         counters: dict[str, int] = defaultdict(int)
         for root in (self.main, *self.doc.entries("aim-changes")):
             for node in root.walk():
-                kind = node.get("class")
+                kind = next(iter(node.classes), "")
                 if node.tag != "a" or kind not in NOTE or not node.get("href").startswith("#"):
                     continue
                 target = node.get("href")[1:]
@@ -242,7 +243,7 @@ class _Stories:
                 elif name in ("NUMWORDS", "NUMCHARS"):
                     count = word_count if name == "NUMWORDS" else char_count
                     values[node] = _format_field(str(count), args)
-                elif name == "SEQ" and args:
+                elif name == "SEQ" and args and not side:
                     key = args[0].casefold()
                     reset = _switch(args, r"\s")
                     if reset in tuple("123456"):
@@ -343,7 +344,7 @@ class _Stories:
             return ""
         if node.tag == "a":
             key = node.get("href")[1:]
-            if node.get("class") in NOTE:
+            if next(iter(node.classes), "") in NOTE:
                 return self.notes.get(key, "") if key in self.notes else text_of(node)
             if node.classes[:1] == ["ref"] and (target := self.doc.ids.get(key)) is not None:
                 shown = node.get("data-show").split()
@@ -404,7 +405,7 @@ class _Stories:
         def piece(part: Node | str) -> str:
             if isinstance(part, str):
                 return part
-            return text_of(part)
+            return text_of(wrap(part))
 
         quote = "".join(piece(k) for k in edit.parts if isinstance(k, str) or k.tag != "ins")
         text = "".join(all_text[i] for i in base)

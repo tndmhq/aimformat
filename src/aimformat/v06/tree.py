@@ -90,6 +90,7 @@ UNREADABLE = (
     TypeError,
     AttributeError,
     RuntimeError,
+    MemoryError,
     EOFError,
     zlib.error,
 )
@@ -118,11 +119,16 @@ class _Builder(HTMLParser):
         self.root = Node("#file", {}, 1)
         self.open = [self.root]
         self.notes: list[tuple[str, int, str]] = []
+        self.element_count = 0
+        self.characters: dict[Node, int] = {}
 
     def handle_starttag(
         self, tag: str, attrs: list[tuple[str, str | None]], closed: bool = False
     ) -> None:
         line = self.getpos()[0]
+        self.element_count += 1
+        if self.element_count > MOST["elements in a file"]:
+            raise TooMuch("elements in a file: reduce the document element count")
         if len(self.open) > MOST["elements inside each other"]:
             raise TooMuch(f"line {line}: <{tag}> is nested too deep")
         foreign = any(n.tag in ("svg", "math") for n in self.open) or tag == "svg"
@@ -151,6 +157,12 @@ class _Builder(HTMLParser):
         self.open.pop()
 
     def handle_data(self, data: str) -> None:
+        for block in self.open:
+            if block.tag in ("p", "h1", "h2", "h3", "h4", "h5", "h6", "td", "aside"):
+                size = self.characters.get(block, 0) + len(data)
+                if size > MOST["characters in a block"]:
+                    raise TooMuch("characters in a block: split this block")
+                self.characters[block] = size
         self.open[-1].kids.append(data)
 
     def handle_comment(self, data: str) -> None:
@@ -168,6 +180,8 @@ def parse(text: str) -> tuple[Node, list[tuple[str, int, str]]]:
         builder.close()
     except Broken:
         raise
+    except MemoryError as exc:
+        raise TooMuch("memory: reduce the document size") from exc
     except (AssertionError, ValueError) as exc:
         raise Broken(str(exc)) from exc
     if len(builder.open) > 1:
@@ -238,8 +252,8 @@ def inline(kids: Sequence[Node | str], foreign: bool = False) -> str:
     for kid in kids:
         if isinstance(kid, str):
             out.append(escape_text(kid))
-        elif kid.tag == "aim-html":
-            out.append(open_tag(kid) + kid.raw + "</aim-html>")
+        elif kid.tag in ("aim-html", "style", "script"):
+            out.append(open_tag(kid) + kid.raw + f"</{kid.tag}>")
         elif kid.tag in VOID:
             out.append(open_tag(kid))
         elif (foreign or kid.tag == "svg") and not kid.kids:

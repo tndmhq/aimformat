@@ -7,7 +7,17 @@ from typing import Protocol
 
 from .content import grid, rows_of, text_of
 from .registry import LISTS, NAME, NBSP, NOT_IN_CSS, PARAGRAPHS, REG
-from .styles import SIDES, computed_style, css_text, four, level_kind, list_use, shortest, side
+from .styles import (
+    SIDES,
+    TablePositions,
+    computed_style,
+    css_text,
+    four,
+    level_kind,
+    list_use,
+    shortest,
+    side,
+)
 from .tree import Document, Node, ancestors, holds_blocks
 
 METRICS = {
@@ -375,8 +385,9 @@ def engine_css(doc: Document) -> str:
             name = n.classes[1] if len(n.classes) > 1 else "auto"
             here = f"#{css_name(n.get('id'))}~*"
             sheet.add(REST + n.line / 1e9, here, f"page:{css_name(name)}")
-    decoration_rules(doc, sheet, nodes)
-    final_cell_lines(doc, sheet, nodes)
+    tables: TablePositions = {}
+    decoration_rules(doc, sheet, nodes, tables)
+    final_cell_lines(doc, sheet, nodes, tables)
     return fixed_rules(doc) + "".join(out) + sheet.text()
 
 
@@ -435,7 +446,9 @@ def contextual_paint(node: Node) -> str:
     return ">".join(reversed(parts))
 
 
-def decoration_rules(doc: Document, sheet: Sheet, nodes: list[Node]) -> None:
+def decoration_rules(
+    doc: Document, sheet: Sheet, nodes: list[Node], tables: TablePositions
+) -> None:
     styles = doc.styles
     rule_selectors = {
         selector
@@ -483,7 +496,7 @@ def decoration_rules(doc: Document, sheet: Sheet, nodes: list[Node]) -> None:
         )
         if not direct and not cell:
             continue
-        look = computed_style(styles, node)
+        look = computed_style(styles, node, tables)
         under, _, colour = look["--underline"].partition(" ")
         strike = look["--strike"]
         words = []
@@ -512,7 +525,9 @@ def decoration_rules(doc: Document, sheet: Sheet, nodes: list[Node]) -> None:
                 sheet.add(REST, contextual_paint(node), body, strong=True)
 
 
-def final_cell_lines(doc: Document, sheet: Sheet, nodes: list[Node]) -> None:
+def final_cell_lines(
+    doc: Document, sheet: Sheet, nodes: list[Node], tables: TablePositions
+) -> None:
     for cell in nodes:
         if cell.tag != "td":
             continue
@@ -521,7 +536,7 @@ def final_cell_lines(doc: Document, sheet: Sheet, nodes: list[Node]) -> None:
             continue
         paragraph = Node("p", {})
         paragraph.up = cell
-        look = computed_style(doc.styles, paragraph)
+        look = computed_style(doc.styles, paragraph, tables)
         height = height_of(look)
         if re.fullmatch(r"[0-9.]+", height):
             height += "em"

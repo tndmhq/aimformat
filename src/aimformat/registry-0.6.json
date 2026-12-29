@@ -1,8 +1,8 @@
 {
  "spec_version": "0.6",
- "about": "The closed tables of .aim 0.6. The tables of spec.md are made from this file by scripts/v06.py. The toolkit does not read it yet; src/aimformat/registry.json is what it implements.",
+ "about": "The closed tables of .aim 0.6. The tables of spec.md are made from this file by scripts/v06.py. The 0.6 core reads this registry; registry.json serves the existing 0.5 API.",
  "ids": {
-  "block": ["^[a-z][a-z0-9]{3,63}$", "blocks, and words inside a block that something points at; tools draw four characters; import ids use SHA-256(source hash, space, decimal index from 1), first byte modulo 26 and next three modulo 36, skipping collisions in document order"],
+  "block": ["^[a-z][a-z0-9]{3,63}$", "blocks, and words inside a block that something points at; tools draw four characters; import ids use SHA-256(source hash, space, decimal index from 1), first byte modulo 26 and subsequent bytes modulo 36; start at four characters, exclude reserved ids, and grow on exhaustion as section 3 specifies, skipping collisions in document order"],
   "person": ["^[a-z][a-z0-9]{1,2}$", "entries of aim-people"],
   "part": ["^(hd|ft)[1-9][0-9]{0,8}$", "headers and footers"],
   "change": ["^c-[1-9][0-9]{0,8}$", "aim-change"],
@@ -637,7 +637,7 @@
   "html_block_attributes": ["class", "id", "style", "title", "lang", "dir", "role", "aria-label", "aria-hidden", "colspan", "rowspan", "scope", "src", "alt", "width", "height", "start"],
   "css_at_rules": ["media", "supports", "container", "keyframes"],
   "css_functions": ["url", "var", "calc", "min", "max", "clamp", "rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color-mix", "linear-gradient", "radial-gradient", "conic-gradient", "repeating-linear-gradient", "repeating-radial-gradient", "repeating-conic-gradient", "translate", "translatex", "translatey", "rotate", "scale", "scalex", "scaley", "skew", "skewx", "skewy", "matrix", "repeat", "minmax", "fit-content", "cubic-bezier", "steps", "circle", "ellipse", "polygon", "inset", "path", "blur", "brightness", "contrast", "drop-shadow", "grayscale", "hue-rotate", "invert", "opacity", "saturate", "sepia", "counter", "counters", "attr", "not", "is", "where", "has", "nth-child", "nth-last-child", "nth-of-type", "nth-last-of-type", "lang", "dir"],
-  "limits": {"file": [268435456, "256 MiB"], "picture": [67108864, "64 MiB decoded"], "pixels of a picture": [100000000, "100 million"], "aim-source": [134217728, "128 MiB decoded"], "one kept part": [536870912, "512 MiB unpacked"], "all kept parts": [2147483648, "2 GiB unpacked"], "number of kept parts": [20000, "20,000"], "elements inside each other": [128, "128"], "tables inside each other": [20, "20"], "columns of a table": [63, "63, as in Word"], "changes that build on each other": [100, "100"], "HTML block": [1048576, "1 MiB"], "history line": [16777216, "16 MiB"]}
+  "limits": {"elements in a file": [2000000, "2 million"], "characters in a block": [4000000, "4 million"], "file": [268435456, "256 MiB"], "picture": [67108864, "64 MiB decoded"], "pixels of a picture": [100000000, "100 million"], "aim-source": [134217728, "128 MiB decoded"], "one kept part": [536870912, "512 MiB unpacked"], "all kept parts": [2147483648, "2 GiB unpacked"], "number of kept parts": [20000, "20,000"], "elements inside each other": [128, "128"], "tables inside each other": [20, "20"], "columns of a table": [63, "63, as in Word"], "changes that build on each other": [100, "100"], "HTML block": [1048576, "1 MiB"], "history line": [16777216, "16 MiB"]}
  },
  "note": "AIM document 0.6, aimformat.com. The text is in main, one block per line; its looks are the styles above. Keep ids; give new blocks one. Never type list or note numbers. Suggest changes in aim-changes. Leave aim-engine and scripts alone.",
  "lint_rules": {

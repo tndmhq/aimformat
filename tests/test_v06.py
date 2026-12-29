@@ -1,7 +1,7 @@
 """Spec 0.6 agrees with itself: the generated tables of spec.md are fresh, its
 examples keep its rules, the example documents conform, and every wrong twin
-is reported. The toolkit in src/ does not implement 0.6 yet (test_spec.py
-covers what it does implement)."""
+is reported. These checks exercise the 0.6 core in src/aimformat/v06;
+test_spec.py covers the existing 0.5 API."""
 
 import base64
 import io
@@ -162,6 +162,8 @@ def test_the_hash_holds_every_byte_of_a_picture():
 
 
 TOO_MUCH = {
+    "elements in a file": ("01-letter.aim", 10),
+    "characters in a block": ("01-letter.aim", 10),
     "file": ("01-letter.aim", 1000),
     "elements inside each other": ("08-pictures.aim", 6),
     "tables inside each other": ("04-tables.aim", 1),
@@ -854,7 +856,7 @@ ONE, TWO, SIX = (
 NEW, MORE = '<p id="nnnn">New.</p>', '<p id="mmmm">More.</p>'
 OTHERS, STYLED = ONE.replace("two", "2"), ONE.replace(">One", ' class="clause">One')
 JOINED = '<p id="aaaa">One two three.Four five.</p>'
-SPLIT = ('<p id="aaaa">One</p>', '<p id="nnnn">two three.</p>')
+SPLIT = ('<p id="aaaa">One</p>', '<p id="nnnn"> two three.</p>')
 TABLE = '<table id="tttt">\n<tr><td>a</td></tr>\n<tr><td>b</td></tr>\n</table>'
 LONGER = TABLE.replace("\n</table>", "\n<tr><td>c</td></tr>\n</table>")
 ROW = "<table><tr><td>c</td></tr></table>"

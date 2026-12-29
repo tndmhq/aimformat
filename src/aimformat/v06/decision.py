@@ -49,12 +49,17 @@ def _width(child: Node | str) -> int:
     return len(text_of(wrap(child)))
 
 
-def _slice(kids: Sequence[Node | str], start: int, stop: int) -> list[Node | str]:
+def _slice(
+    kids: Sequence[Node | str], start: int, stop: int, *, include_end: bool = False
+) -> list[Node | str]:
     result: list[Node | str] = []
     at = 0
     for child in kids:
         end = at + _width(child)
-        if (start <= at < stop and end <= stop) or (start == stop == at == end):
+        if at == end:
+            if start <= at < stop or (include_end and at == stop):
+                result.append(child)
+        elif start <= at < stop and end <= stop:
             result.append(child)
         elif at < stop and start < end:
             left, right = max(start - at, 0), min(stop - at, end - at)
@@ -62,7 +67,7 @@ def _slice(kids: Sequence[Node | str], start: int, stop: int) -> list[Node | str
                 result.append(child[left:right])
             elif child.kids:
                 cut = Node(child.tag, child.attrs.copy())
-                cut.kids = _slice(child.kids, left, right)
+                cut.kids = _slice(child.kids, left, right, include_end=include_end and end == stop)
                 result.append(cut)
         at = end
     return result
@@ -80,7 +85,7 @@ def _replace(block: Node, start: int, stop: int, kids: list[Node | str], inherit
         if isinstance(child, Node) and child.kids and child.tag in (*MARKS, "a"):
             contains = at <= start < stop <= end or at < start == stop < end
             if inherit and at <= start < end < stop:
-                tail = _slice(block.kids, stop, sum(map(_width, block.kids)))
+                tail = _slice(block.kids, stop, sum(map(_width, block.kids)), include_end=True)
                 _replace(child, start - at, end - at, kids, inherit)
                 block.kids = [*block.kids[: index + 1], *tail]
                 return
@@ -89,9 +94,9 @@ def _replace(block: Node, start: int, stop: int, kids: list[Node | str], inherit
                 return
         at = end
     block.kids = [
-        *_slice(block.kids, 0, start),
+        *_slice(block.kids, 0, start, include_end=start < stop),
         *kids,
-        *_slice(block.kids, stop, at),
+        *_slice(block.kids, stop, at, include_end=True),
     ]
 
 
@@ -127,6 +132,10 @@ def _marks(block: Node) -> None:
     block.kids = nest(block.kids)
 
 
+def _anchored(node: Node) -> bool:
+    return node.tag == "aside" or node.tag == "figure" and "--wrap" in node.look
+
+
 def _new_blocks(doc: Document, change: Node, payload: list[Node]) -> None:
     address = change.get("in")
     after = change.get("after")
@@ -154,7 +163,7 @@ def _new_blocks(doc: Document, change: Node, payload: list[Node]) -> None:
         for sibling in parent.kids[parent.kids.index(anchor) + 1 :]:
             if isinstance(sibling, str):
                 continue
-            if sibling.tag not in ("aside", "figure"):
+            if not _anchored(sibling):
                 break
             anchor = sibling
     _insert(parent, anchor, payload)
@@ -258,6 +267,21 @@ def _drop_lost_notes(doc: Document) -> None:
             _drop(node)
 
 
+def _order_notes(doc: Document) -> None:
+    notes = {n.get("id"): n for n in doc.main.elements() if n.tag == "aside"}
+    for block in doc.main.elements():
+        if block.tag == "aside":
+            continue
+        ordered = [
+            notes[n.get("href")[1:]]
+            for n in block.walk()
+            if n.tag == "a" and n.classes[:1] in (["fn"], ["en"]) and n.get("href")[1:] in notes
+        ]
+        for note in ordered:
+            _drop(note)
+        _insert(doc.main, block, ordered)
+
+
 def _split(doc: Document, block: Node, change: Node) -> None:
     if block.up is None:
         raise ValueError("split has no flow")
@@ -267,20 +291,11 @@ def _split(doc: Document, block: Node, change: Node) -> None:
         raise ValueError("split has no second paragraph")
     second = clone(parts[-1])
     end = len(text_of(block))
-    # One word separator is replaced by the new paragraph mark.
-    right = stop + (text_of(block)[stop : stop + 1] == " ")
-    second.kids = _slice(block.kids, right, end)
+    second.kids = _slice(block.kids, stop, end, include_end=True)
     block.kids = _slice(block.kids, 0, stop)
     if len(parts) == 2:
         block.tag, block.attrs = parts[0].tag, {**parts[0].attrs, "id": block.get("id")}
     _insert(block.up, block, [second])
-    # Notes and floating frames are held in main, after their anchor.
-    if block.up is doc.main:
-        refs = {n.get("href")[1:] for n in block.walk() if n.tag == "a"}
-        for note in doc.main.elements():
-            if note.tag == "aside" and note.get("id") in refs:
-                _drop(note)
-                _insert(doc.main, block, [note])
 
 
 def _join(block: Node, nodes: tuple[Node, ...]) -> None:
@@ -297,9 +312,7 @@ def _join(block: Node, nodes: tuple[Node, ...]) -> None:
             _drop(cell)
         return
     siblings = block.up.elements()
-    second = next(
-        (n for n in siblings[siblings.index(block) + 1 :] if n.tag not in ("aside", "figure")), None
-    )
+    second = next((n for n in siblings[siblings.index(block) + 1 :] if not _anchored(n)), None)
     if second is None or second.tag not in PARAGRAPHS:
         raise ValueError("join has no next paragraph")
     block.tag, block.attrs = second.tag, {**second.attrs, "id": block.get("id")}
@@ -374,6 +387,7 @@ def expected_state(state: list[Unit], change: Node) -> list[Unit]:
             _split(doc, block, change)
         else:
             _edit_words(doc, block, change)
+    _order_notes(doc)
     result = doc.units()
     result.extend(u for u in state if u[1] == "aim:source")
     return result
