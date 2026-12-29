@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en-GB" data-aim="0.6">
+<head>
+<meta charset="utf-8">
+<title>Registration form</title>
+<meta name="aim-note" content="AIM document 0.6, aimformat.com. The text is in main, one block per line; its looks are the styles above. Keep ids; give new blocks one. Never type list or note numbers. Suggest changes in aim-changes. Leave aim-engine and scripts alone.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<style id="styles">
+main{--layout:15}
+@page{size:A4;margin:72pt;--footer:ft1;--header-at:35.4pt;--footer-at:35.4pt}
+p,h1{font-family:Calibri}
+p{font-size:11pt;--line:1.1;margin:0 0 6pt}
+h1{font-size:15pt;font-weight:bold;color:#1f3864;margin:12pt 0 6pt;break-after:avoid}
+.footer{font-size:9pt;color:#595959;margin:0}
+.index-1{margin:0;padding-left:11pt;text-indent:-11pt}
+.bibliography{margin:0 0 4pt;padding-left:36pt;text-indent:-36pt}
+.placeholder-text{--on:text;color:#666666}
+@table table-grid{
+all{--line:1;margin:0;border:.5pt solid #7f7f7f;padding:3pt 5.4pt}
+first-column{font-weight:bold}
+}
+</style>
+</head>
+<body>
+<main>
+<h1 id="h1rg">Registration</h1>
+<table id="f1tb" class="table-grid" data-look="first-column"><colgroup><col style="width:150pt"><col style="width:301.3pt"></colgroup>
+<tr><td>Name</td><td><span id="n1me" data-control="text" data-title="Full name" data-tag="name">Ada Berger</span></td></tr>
+<tr><td>Date of birth</td><td><span id="d1ob" data-control="date" data-title="Date of birth" data-date="1987-05-14" data-format="d MMMM yyyy">14 May 1987</span></td></tr>
+<tr><td>Course</td><td><span id="c1rs" data-lock="control" data-control="list" data-options="courses" data-title="Course">Sailing, basic</span></td></tr>
+<tr><td>Payment</td><td><span id="p1ay" data-control="combo" data-options="terms">in three parts</span></td></tr>
+<tr><td>Remarks</td><td><span id="r1em" class="placeholder-text" data-control="rich" data-title="Remarks" data-empty>Allergies, wishes</span></td></tr>
+<tr data-control="repeat-item" data-title="Companion"><td>Companion</td><td>Jonas Berger</td></tr>
+</table>
+<p id="b1ox" style="margin:8pt 0 0"><span id="k1ok" data-control="check">☒</span> I have read the rules of the harbour.</p>
+<p id="b2ox"><span id="k2ph" data-control="check">☐</span> Photographs of me may be published.</p>
+<p id="b3ox">Old form fields: <span id="o1tx" data-control="form-text">Zug</span>, <span id="o2ck" data-control="form-check">☐</span> member.</p>
+<p id="g1aa">The harbour office fills in the two paragraphs from here.</p>
+<p id="g2bb">Berth 14, from 3&nbsp;June.</p>
+<h1 id="h2fd">Fields</h1>
+<p id="f2dt">Printed on <span data-field='DATE \@ "d MMMM yyyy"'>28 December 2026</span>, version <span data-field='DOCPROPERTY "Version"' data-lock="field">4</span>, file <span data-field="FILENAME">form.aim</span>.</p>
+<p id="f3if">Fee: CHF <span id="f4ee" data-name="Fee">240</span>, <span data-field='IF {REF f4ee} > 200 "payable in two parts" "payable at once"'>payable in two parts</span>. In total: CHF <span data-field='= {REF f4ee} * 2 \# "#,##0"'>480</span>.</p>
+<p id="f5xe">The tide<span data-field='XE "Tide:range"'></span> in the harbour is small <span data-field="CITATION Bau24 \p 12">(Baumann 2024, p. 12)</span>.</p>
+<nav id="i1nx" data-field='INDEX \c "2"'>
+<p class="index-1">Tide	1</p>
+</nav>
+<nav id="b1ib" data-field="BIBLIOGRAPHY">
+<p class="bibliography">Baumann, L. (2024). <i>Tides in small harbours</i>. Hamburg.</p>
+</nav>
+</main>
+<section id="page-parts">
+<footer id="ft1">
+<p class="footer">Form <span data-field="TITLE">Registration form</span>, page <span data-control="gallery" data-title="Page Numbers"><span data-field="PAGE">1</span></span></p>
+</footer>
+</section>
+<aim-ranges>
+<aim-range id="r-1" kind="control" of="g1aa" to="g2bb" data-lock="content" data-control="group"></aim-range>
+</aim-ranges>
+<datalist id="courses">
+<option value="S1">Sailing, basic</option>
+<option value="S2">Sailing, advanced</option>
+<option value="R1">Rowing</option>
+</datalist>
+<datalist id="terms">
+<option>at once</option>
+<option>in two parts</option>
+</datalist>
+<style id="aim-engine" data-of="0.6">:root{color-scheme:light}body{margin:0;background:#fff}main,#page-parts{display:block;box-sizing:border-box;margin:0 auto}:where(p,h1,td){margin:0;font:normal 10pt/1.15 "Times New Roman",serif;color:canvastext;white-space:pre-wrap;overflow-wrap:break-word;tab-size:36pt;font-kerning:none}:where(table){border-collapse:collapse}:where(td){vertical-align:top;padding:0 5.4pt}:where(nav){display:block;margin:0;box-sizing:border-box}nav a{color:inherit;text-decoration:none}aim-ranges{display:none}#page-parts{border-top:1px solid #d0d0d0;color:#444;font:9pt/1.4 Arial,sans-serif}footer::before{display:block;font:bold 8pt/1.8 Arial,sans-serif;color:#777}footer::before{content:"Footer " attr(id)}@media print{#page-parts{display:none}main{padding:0;max-width:none}}@media screen{main{max-width:595.3pt;padding:72pt}#page-parts{max-width:595.3pt;padding:9pt 72pt 9pt 72pt}}p{font-family:Calibri,Carlito,Arial,sans-serif}:where(p){line-height:1.342}:where(td){font-family:Calibri,Carlito,Arial,sans-serif;font-size:11pt;line-height:1.342}:where(table.table-grid>*>tr>td){line-height:1.22;padding:3pt 5.4pt;border:.5pt solid #7f7f7f}:where(table.table-grid[data-look~=first-column]>*>tr>td:first-child){font-weight:bold}h1{font-family:Calibri,Carlito,Arial,sans-serif}:where(h1){line-height:1.22}</style>
+</body>
+</html>

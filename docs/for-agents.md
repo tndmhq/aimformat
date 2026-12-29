@@ -17,7 +17,7 @@ records every state change invertibly, so any past version is
 reconstructible and verifiable.
 
 The normative reference is the
-[specification](https://github.com/tndmhq/aimformat/blob/main/spec.md);
+[specification](https://github.com/tndmhq/aimformat/blob/main/docs/spec-0.5.md);
 section numbers below (§) point into it.
 
 ## Read path
@@ -318,7 +318,7 @@ https://aimformat.com/editors.
 ## Links
 
 - Specification (normative):
-  [`spec.md`](https://github.com/tndmhq/aimformat/blob/main/spec.md)
+  [`docs/spec-0.5.md`](https://github.com/tndmhq/aimformat/blob/main/docs/spec-0.5.md)
 - Package overview:
   [`README.md`](https://github.com/tndmhq/aimformat#readme)
 - PyPI: https://pypi.org/project/aimformat/

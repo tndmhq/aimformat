@@ -1,0 +1,152 @@
+[
+  {
+    "module": "tables",
+    "expression": "value == 1",
+    "occurrence": 0
+  },
+  {
+    "module": "tables",
+    "expression": "node.tag == 'table'",
+    "occurrence": 0
+  },
+  {
+    "module": "tables",
+    "expression": "node.tag in ('thead', 'colgroup')",
+    "occurrence": 0
+  },
+  {
+    "module": "tables",
+    "expression": "node.tag == 'tr'",
+    "occurrence": 0
+  },
+  {
+    "module": "tables",
+    "expression": "node.tag == 'col'",
+    "occurrence": 0
+  },
+  {
+    "module": "tables",
+    "expression": "node.tag == 'td'",
+    "occurrence": 0
+  },
+  {
+    "module": "tables",
+    "expression": "'dir' in cell.attrs",
+    "occurrence": 0
+  },
+  {
+    "module": "tables",
+    "expression": "len(blocks) == 1",
+    "occurrence": 0
+  },
+  {
+    "module": "tables",
+    "expression": "blocks[0].tag == 'p'",
+    "occurrence": 0
+  },
+  {
+    "module": "tables",
+    "expression": "y2 < y1",
+    "occurrence": 0
+  },
+  {
+    "module": "decision",
+    "expression": "base.get('kind') != 'add'",
+    "occurrence": 0
+  },
+  {
+    "module": "decision",
+    "expression": "change.get('kind') == 'format'",
+    "occurrence": 0
+  },
+  {
+    "module": "decision",
+    "expression": "change.get('kind') != 'format'",
+    "occurrence": 0
+  },
+  {
+    "module": "decision",
+    "expression": "len(parts) not in (1, 2)",
+    "occurrence": 0
+  },
+  {
+    "module": "decision",
+    "expression": "len(parts) == 2",
+    "occurrence": 0
+  },
+  {
+    "module": "decision",
+    "expression": "block.tag == 'td'",
+    "occurrence": 0
+  },
+  {
+    "module": "decision",
+    "expression": "kind == 'style-rule'",
+    "occurrence": 0
+  },
+  {
+    "module": "decision",
+    "expression": "kind == 'add'",
+    "occurrence": 0
+  },
+  {
+    "module": "decision",
+    "expression": "kind not in ('', 'format')",
+    "occurrence": 0
+  },
+  {
+    "module": "decision",
+    "expression": "keys != {_top(old).get('id')}",
+    "occurrence": 0
+  },
+  {
+    "module": "edit",
+    "expression": "action == 'modify'",
+    "occurrence": 0
+  },
+  {
+    "module": "edit",
+    "expression": "'snapshot' in baseline",
+    "occurrence": 0
+  },
+  {
+    "module": "edit",
+    "expression": "'units' in baseline",
+    "occurrence": 0
+  },
+  {
+    "module": "edit",
+    "expression": "len(before) == len(after)",
+    "occurrence": 0
+  },
+  {
+    "module": "edit",
+    "expression": "key not in wanted",
+    "occurrence": 0
+  },
+  {
+    "module": "edit",
+    "expression": "key not in current",
+    "occurrence": 0
+  },
+  {
+    "module": "edit",
+    "expression": "action != 'add'",
+    "occurrence": 0
+  },
+  {
+    "module": "edit",
+    "expression": "'line' in event",
+    "occurrence": 0
+  },
+  {
+    "module": "edit",
+    "expression": "action in ('delete', 'move')",
+    "occurrence": 0
+  },
+  {
+    "module": "edit",
+    "expression": "action in ('add', 'move')",
+    "occurrence": 0
+  }
+]
