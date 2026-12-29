@@ -56,6 +56,12 @@ def test_there_and_back(files, tmp_path):
         assert without_ids(aimformat_word.import_docx(docx)[0]) == without_ids(aim), file.name
 
 
+def test_a_file_without_styles(tmp_path):
+    empty = re.sub("<w:docDefaults>.*(?=</w:styles>)", "", samples.STYLES, flags=re.S)
+    aim, _ = aimformat_word.import_docx(samples.docx("<w:p/>", empty))
+    assert not v06.Check(aim).errors()
+
+
 def test_the_same_bytes_in_a_browser(files):
     run = [os.environ.get("NODE", "node"), HERE / "both.mjs", WASM, *files]
     lines = subprocess.run(run, capture_output=True, check=True, timeout=300).stdout.splitlines()

@@ -269,6 +269,11 @@ impl Styles {
         for (rank, _, i) in ranked {
             self.rule(rank, i, &mut out);
         }
+        if out.is_empty() {
+            // Open in the spec (7): the checker wants a blank line in a style block without
+            // rules, the text (4.1) has none. So the file states one initial value.
+            out.push_str("p{font-size:10pt}\n");
+        }
         (out, all)
     }
 
