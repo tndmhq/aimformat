@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from .registry import MARK, MARKS, MOST, PARAGRAPHS
 from .styles import css_text, level_kind, list_use
@@ -33,7 +36,36 @@ def rows_of(table: Node) -> list[Node]:
     return [r for part in parts for r in part if r.tag == "tr"]
 
 
-def grid(table: Node) -> tuple[dict[tuple[int, int], Node], list[int], int]:
+Grid = tuple[dict[tuple[int, int], Node], list[int], int]
+_GRIDS: ContextVar[dict[Node, Grid] | None] = ContextVar("aim_operation_grids", default=None)
+
+
+@contextmanager
+def cached_grids() -> Iterator[None]:
+    token = _GRIDS.set({})
+    try:
+        yield
+    finally:
+        _GRIDS.reset(token)
+
+
+def changed_grids() -> None:
+    cache = _GRIDS.get()
+    if cache is not None:
+        cache.clear()
+
+
+def grid(table: Node) -> Grid:
+    cache = _GRIDS.get()
+    if cache is not None and table in cache:
+        return cache[table]
+    result = _grid(table)
+    if cache is not None:
+        cache[table] = result
+    return result
+
+
+def _grid(table: Node) -> Grid:
     """Place of every cell, width of every row, number of columns. Made row by
     row from the cells that still reach down, so it needs no more room than a
     row has columns; a row that is wider than a table can be ends there."""

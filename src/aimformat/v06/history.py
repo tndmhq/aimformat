@@ -14,7 +14,7 @@ from collections.abc import Callable
 from typing import Any, TypedDict
 
 from .content import text_of, wrap
-from .decision import expected_state, verify_decision
+from .decision import expected_state, parsed_states, verify_decision
 from .registry import FITS, MOST, PARAGRAPHS, PICTURE, REG
 from .tree import (
     Broken,
@@ -74,6 +74,55 @@ def projection(units: list[tuple[str, str, str]], pictures: dict[str, str]) -> s
     return "\n".join([*out, *source]) + "\n"
 
 
+class ProjectionHash:
+    """Cache hash prefixes and picture references without changing projection bytes."""
+
+    def __init__(self) -> None:
+        self.chunks: list[str] = []
+        self.prefixes: list[Any] = [hashlib.sha256()]
+        self.references: dict[str, tuple[str, set[str]]] = {}
+
+    def digest(self, units: list[tuple[str, str, str]], pictures: dict[str, str]) -> str:
+        chunks: list[str] = []
+        source: list[str] = []
+        opened = ""
+        named: set[str] = set()
+        live: set[str] = set()
+        for part, key, text in units:
+            live.add(key)
+            if part != opened or part == "datalist":
+                if opened and opened != "datalist":
+                    chunks.append("</section>" if opened == "page-parts" else f"</{opened}>")
+                if part and part != "datalist":
+                    chunks.append(PART_TAGS.get(part, f"<{part}>"))
+                opened = part
+            if key == "aim:styles":
+                text = "\n".join(['<style id="styles">', *([text] if text else []), "</style>"])
+            (source if key == "aim:source" else chunks).append(text)
+            if key != "aim:source":
+                cached = self.references.get(key)
+                if cached is None or cached[0] != text:
+                    cached = text, set(PICTURE.findall(text))
+                    self.references[key] = cached
+                named.update(cached[1])
+        if opened and opened != "datalist":
+            chunks.append("</section>" if opened == "page-parts" else f"</{opened}>")
+        chunks.extend(pictures[key] for key in sorted(named) if key in pictures)
+        chunks.extend(source)
+        same = 0
+        while same < min(len(chunks), len(self.chunks)) and chunks[same] == self.chunks[same]:
+            same += 1
+        self.prefixes = self.prefixes[: same + 1]
+        for chunk in chunks[same:]:
+            digest = self.prefixes[-1].copy()
+            digest.update((chunk + "\n").encode())
+            self.prefixes.append(digest)
+        self.chunks = chunks
+        for key in self.references.keys() - live:
+            del self.references[key]
+        return "sha256:" + self.prefixes[-1].hexdigest()
+
+
 def doc_hash(units: list[tuple[str, str, str]], pictures: dict[str, str]) -> str:
     return "sha256:" + sha(projection(units, pictures))
 
@@ -95,9 +144,20 @@ def replay(
     log: list[dict],
     check_content: Callable[[dict, list[tuple[str, str, str]]], None] | None = None,
 ) -> list[tuple[str, str, str]]:
+    with parsed_states():
+        return _replay(doc, log, check_content)
+
+
+def _replay(
+    doc: Document,
+    log: list[dict],
+    check_content: Callable[[dict, list[tuple[str, str, str]]], None] | None = None,
+) -> list[tuple[str, str, str]]:
     """Undo the events one by one from the document; ValueError when an event
     does not fit what is there. Returns the first version."""
     state = doc.units()
+    hashes = ProjectionHash()
+    pictures = doc.pictures
 
     def index(target: str) -> int:
         found = [i for i, u in enumerate(state) if u[1] == target]
@@ -136,14 +196,26 @@ def replay(
                 effects.setdefault((event["change"], event["batch"]), []).append(event)
             if "proposed" in event:
                 first[event["change"], event["batch"]] = event["proposed"]
+    following: dict[int, tuple[str, str]] = {}
+    for event in log:
+        if event.get("origin") == "follow" and "action" in event:
+            names = batches.get(event["batch"], set())
+            if len(names) == 1:
+                key = next(iter(names)), event["batch"]
+                following[event["seq"]] = key
+                effects.setdefault(key, []).append(event)
     for event in reversed(log):
         where = f"event {event['seq']}: "
-        if "doc_hash" in event and doc_hash(state, doc.pictures) != event["doc_hash"]:
+        if "doc_hash" in event and hashes.digest(state, pictures) != event["doc_hash"]:
             if event["kind"] != "baseline":
                 raise ValueError(where + "the document had another hash")
         action, target = event.get("action"), event.get("target", "")
-        key = (event.get("change", ""), event.get("batch", ""))
-        if event["kind"] == "resolution" and action and key not in after:
+        key = following.get(event["seq"], (event.get("change", ""), event.get("batch", "")))
+        if (
+            (event["kind"] == "resolution" or event["seq"] in following)
+            and action
+            and key not in after
+        ):
             after[key] = state.copy()
         try:
             if event["kind"] == "resolution" and action:
@@ -362,8 +434,6 @@ def misled(change: Node, event: dict, first: bool) -> str:
         new = {k.get("id"): "\n".join(block_lines(k)) for k in change.elements()}
         if (new.get(event["target"]) == after) == bool(event.get("tweaked")):
             return "`tweaked` and the block it adds do not agree"
-    elif first and not own:
-        return f"it is about {named}, the event about {event['target']}"
     old, new_ones = shown(before), shown(after)
     if not own or action != "modify" or old is None or new_ones is None:
         return ""
@@ -458,7 +528,10 @@ def reopened_decisions(log: list[dict]) -> dict[int, dict]:
     result: dict[int, dict] = {}
     effects: dict[tuple[str, str], list[dict]] = {}
     reversals: dict[str, list[dict]] = {}
+    settled = {e["batch"]: e["change"] for e in log if e["kind"] == "resolution"}
     for event in log:
+        if event.get("origin") == "follow" and event.get("batch") in settled:
+            effects.setdefault((event["batch"], settled[event["batch"]]), []).append(event)
         if event["kind"] == "resolution" and "action" in event:
             effects.setdefault((event["batch"], event["change"]), []).append(event)
         if event["kind"] == "direct_edit" and event.get("origin") == "undo":
@@ -546,13 +619,23 @@ class Lane:
             raise ValueError(f"{name} went into the document before its base {base}")
         if "base" in event:
             both = {k: read_change(v) for k, v in event["base"].items()}
-            text = shown(holds[2]) if holds else None
-            if wrong := into_the_base(change, both, text, "tweaked" in event):
-                raise ValueError(wrong)
-            if not event.get("tweaked"):
-                original = expected_state(state, both["before"])
-                claimed = expected_state(state, both["after"])
-                if expected_state(original, change) != claimed:
+            from .decision import project_bases, state_document
+
+            before_base, effective_base = project_bases(state, both["before"], self.now)
+            if both["before"].attrs != both["after"].attrs or both["before"].get("id") != base:
+                raise ValueError("the base has other attributes")
+            if event.get("tweaked"):
+                target = state_document(before_base).at(effective_base.get("in"))
+                text = text_of(target) if target is not None else None
+                if wrong := into_the_base(change, both, text, True):
+                    raise ValueError(wrong)
+            else:
+                original, effective_change = project_bases(
+                    state, change, {**self.now, base: both["before"]}
+                )
+                _, effective_after = project_bases(state, both["after"], self.now)
+                claimed = expected_state(before_base, effective_after)
+                if expected_state(original, effective_change) != claimed:
                     raise ValueError("the accepted change does not give the retained base")
             later = self.now.get(base)
             if later is None:

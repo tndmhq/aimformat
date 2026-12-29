@@ -456,6 +456,17 @@ class Document:
         return "sha256:" + sha("".join(inline([n]) + "\n" for n in [*people, *changes]))
 
 
+def copy_document(document: Document) -> Document:
+    """Copy an already parsed tree without parsing its text a second time."""
+    result = Document.__new__(Document)
+    result.text = document.text
+    result.notes = document.notes.copy()
+    result.root = clone(document.root)
+    result.html = result.root.elements()[0]
+    result.head, result.body = result.html.elements()
+    return result
+
+
 def loads(data: str | bytes, *, validate: bool = True) -> Document:
     """Read a complete 0.6 file, refusing errors and keeping warnings.
 

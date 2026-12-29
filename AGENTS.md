@@ -16,8 +16,8 @@ the pointer in `CLAUDE.md`.)
 `aimformat` — the open `.aim` document format: an AI-native format where AI
 proposals and human accept/reject are first-class file primitives. This repo
 holds the **spec (v0.6 draft, [`spec.md`](spec.md); the existing editing API implements [`docs/spec-0.5.md`](docs/spec-0.5.md),
-while `src/aimformat/v06/` provides the 0.6 reader, checker, styles, addresses
-and text stories)**, the Python SDK +
+while `src/aimformat/v06/` provides the 0.6 reader, checker, text stories and
+shared operation kernel; the draft editing API is described in `docs/core-0.6.md`)**, the Python SDK +
 verifier + CLI (`src/aimformat/`), the MCP server (`aim mcp`, extra
 `[mcp]`), the Agent Skill (`skills/aimformat/`), the conformance suite, and
 the developer docs; the reference viewer is planned. Open design questions
@@ -155,6 +155,9 @@ technical content only (see Governance below).
    workarounds, merges, anything spent. A decision that changes the `.aim`
    format also gets a `decision` entry in aimformat's `docs/log/` and a
    "Decisions for review" section in its PR.
+
+Approval claims in committed text require the exact quotation from the order.
+Never infer approval of surrounding proposals from permission to implement a task.
 
 ## Governance (public repo)
 

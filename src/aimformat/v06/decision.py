@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from .address import Place, locate_text, resolve_address
-from .content import grid, rows_of, text_of, wrap
+from .content import cached_grids, changed_grids, grid, rows_of, text_of, wrap
+from .places import Places
 from .registry import MARKS, PARAGRAPHS
 from .styles import Rule, Styles, join_declarations
-from .tree import Document, Node, block_lines, clone, inline
+from .tables import delete_axis, merge, structure
+from .tree import Document, Node, block_lines, clone, inline, parse
 
 Unit = tuple[str, str, str]
 
 
-def state_document(state: list[Unit]) -> Document:
+def _state_document(state: list[Unit]) -> Document:
     about = {name: text for part, name, text in state if not part}
     body: list[str] = []
     for part, start, end in (
@@ -43,6 +47,125 @@ def state_document(state: list[Unit]) -> Document:
             ]
         )
     )
+
+
+class ParsedState:
+    """One parse per changed history unit, bounded to the current units."""
+
+    def __init__(self) -> None:
+        self.units: dict[tuple[str, str], tuple[str, Node]] = {}
+
+    def document(self, state: list[Unit], *, partial: bool = False) -> Document:
+        doc = _state_document([u for u in state if not u[0]])
+        holders = {"main": doc.main}
+        live = set()
+        for part, key, text in state:
+            if not part:
+                continue
+            name = (part, key)
+            live.add(name)
+            cached = self.units.get(name)
+            if cached is None or cached[0] != text:
+                root = parse(text)[0]
+                if len(root.elements()) != 1:
+                    raise ValueError(f"{key} must contain one history unit")
+                cached = text, root.elements()[0]
+                self.units[name] = cached
+            node = clone(cached[1])
+            if part == "datalist":
+                holder = doc.body
+            else:
+                found_holder = holders.get(part)
+                if found_holder is None:
+                    holder = Node(
+                        "section" if part == "page-parts" else part,
+                        {"id": "page-parts"} if part == "page-parts" else {},
+                    )
+                    holder.up = doc.body
+                    doc.body.kids.append(holder)
+                    holders[part] = holder
+                else:
+                    holder = found_holder
+            node.up = holder
+            holder.kids.append(node)
+        if not partial:
+            for name in self.units.keys() - live:
+                del self.units[name]
+        return doc
+
+
+_STATE_CACHE: ContextVar[ParsedState | None] = ContextVar("aim_state_cache", default=None)
+
+
+@contextmanager
+def parsed_states() -> Iterator[None]:
+    token = _STATE_CACHE.set(ParsedState())
+    try:
+        yield
+    finally:
+        _STATE_CACHE.reset(token)
+
+
+def state_document(state: list[Unit], *, partial: bool = False) -> Document:
+    cache = _STATE_CACHE.get()
+    return cache.document(state, partial=partial) if cache is not None else _state_document(state)
+
+
+def rebase(change: Node, base: Node) -> Node:
+    """Translate addresses in an added table fragment to its accepted grid."""
+    import re
+
+    result = clone(change)
+    if base.get("kind") != "add":
+        return result
+    prefix = base.get("id")
+    inside, after = base.get("in"), base.get("after")
+    payload = base.elements()
+    if not inside:
+        table = next((n for n in payload if n.tag == "table"), None)
+        if table is None:
+            return result
+        inside = table.get("id")
+    for attr in ("in", "of", "to", "after"):
+        value = result.get(attr)
+        if value != prefix and not value.startswith(prefix + " "):
+            continue
+        suffix = value[len(prefix) :]
+        if " r" in inside:
+            suffix = re.sub(r" r1(?= |$)", "", suffix)
+        if after.startswith("r") and after[1:].isdigit():
+            suffix = re.sub(r" r(\d+)", lambda m: f" r{int(m[1]) + int(after[1:])}", suffix)
+        elif after.startswith("c") and after[1:].isdigit():
+            suffix = re.sub(r" c(\d+)", lambda m: f" c{int(m[1]) + int(after[1:])}", suffix)
+        result.attrs[attr] = inside + suffix
+    return result
+
+
+def project_bases(
+    state: list[Unit], change: Node, pending: dict[str, Node]
+) -> tuple[list[Unit], Node]:
+    """Project an ancestor chain and translate its proposal-only addresses."""
+    chain: list[Node] = []
+    seen: set[str] = set()
+    name = change.get("base")
+    while name:
+        if name in seen or len(chain) >= 100:
+            raise ValueError("proposal bases must be acyclic and at most 100 deep")
+        if name not in pending:
+            raise ValueError(f"{name} is not pending; choose a current base")
+        seen.add(name)
+        parent = pending[name]
+        chain.append(parent)
+        name = parent.get("base")
+    for index in range(len(chain) - 1, -1, -1):
+        parent = chain[index]
+        for ancestor in chain[index + 1 :]:
+            parent = rebase(parent, ancestor)
+        state = expected_state(state, parent)
+    effective = change
+    for parent in chain:
+        effective = rebase(effective, parent)
+    return state, effective
 
 
 def _width(child: Node | str) -> int:
@@ -153,7 +276,21 @@ def _new_blocks(doc: Document, change: Node, payload: list[Node]) -> None:
             )
         elif after.startswith("r"):
             anchor = None if after == "r0" else _block(doc, f"{address} {after}")
-            _insert((anchor.up if anchor is not None else holder) or holder, anchor, rows)
+            existing = rows_of(holder)
+            boundary = existing.index(anchor) + 1 if anchor is not None else 0
+            if any(
+                y <= boundary < y + cell.number("rowspan") - 1
+                for (y, _), cell in grid(holder)[0].items()
+            ):
+                raise ValueError(
+                    "choose a row boundary outside merged cells before adding full rows"
+                )
+            parent = (
+                anchor.up if anchor is not None else existing[0].up if existing else holder
+            ) or holder
+            if anchor is None and parent is holder:
+                anchor = next((n for n in holder.elements() if n.tag == "colgroup"), None)
+            _insert(parent, anchor, rows)
         else:
             _add_columns(holder, rows, after)
         return
@@ -173,22 +310,60 @@ def _add_columns(table: Node, rows: list[Node], after: str) -> None:
     if not after.startswith("c") or not after[1:].isdigit() or len(after) > 6:
         raise ValueError("bad added column address")
     column = int(after[1:])
-    places = grid(table)[0]
-    at: dict[int, Node] = {}
+    places, _, width = grid(table)
+    existing_rows = rows_of(table)
+    if len(rows) != len(existing_rows) or column > width:
+        raise ValueError("supply one payload row per table row and an existing column boundary")
+    amount = max((sum(c.number("colspan") for c in row.elements()) for row in rows), default=0)
+    if not amount:
+        raise ValueError("the column payload needs at least one new cell")
+    crossing = {
+        (y, x): c for (y, x), c in places.items() if x <= column < x + c.number("colspan") - 1
+    }
+    anchors: dict[int, Node] = {}
     for (y, x), cell in places.items():
         if x <= column:
-            at[y] = cell
-    for y, (row, added) in enumerate(zip(rows_of(table), rows, strict=True), 1):
-        if not added.elements() and y in at:
-            cell = at[y]
-            cell.attrs["colspan"] = str(cell.number("colspan") + 1)
+            anchors[y] = cell
+    through_rows = {
+        row: cell
+        for (top, _), cell in crossing.items()
+        for row in range(top, top + cell.number("rowspan"))
+    }
+    for y, (row, added) in enumerate(zip(existing_rows, rows, strict=True), 1):
+        through = through_rows.get(y)
+        if through is not None:
+            if added.elements():
+                raise ValueError(
+                    "leave the payload row empty where the added column crosses a merged cell"
+                )
+            continue
+        if not added.elements():
+            # A rowspan in the payload itself may occupy this row.
+            continue
+        anchor = anchors.get(y)
+        _insert(row, anchor, added.elements())
+    for cell in crossing.values():
+        cell.attrs["colspan"] = str(cell.number("colspan") + amount)
+        values = dict(cell.style)
+        values.pop("width", None)
+        if values:
+            cell.attrs["style"] = join_declarations(list(values.items()))
         else:
-            _insert(row, at.get(y), added.elements())
+            cell.attrs.pop("style", None)
     group = next((child for child in table.elements() if child.tag == "colgroup"), None)
     if group is not None:
         declared = group.elements()
-        next_col = Node("col", declared[column - 1].attrs.copy() if column else {})
-        _insert(group, declared[column - 1] if column else None, [next_col])
+        new = []
+        first_cells = rows[0].elements()
+        for index in range(amount):
+            width_value = first_cells[index].look.get("width") if index < len(first_cells) else None
+            attrs: dict[str, str | None] = (
+                {"style": "width:" + width_value}
+                if width_value
+                else declared[max(0, column - 1)].attrs.copy()
+            )
+            new.append(Node("col", attrs))
+        _insert(group, declared[column - 1] if column else None, new)
 
 
 def _whole_format(doc: Document, node: Node, change: Node) -> None:
@@ -298,19 +473,11 @@ def _split(doc: Document, block: Node, change: Node) -> None:
     _insert(block.up, block, [second])
 
 
-def _join(block: Node, nodes: tuple[Node, ...]) -> None:
+def _join(doc: Document, block: Node, nodes: tuple[Node, ...]) -> dict[Node, Node]:
     if block.up is None:
         raise ValueError("join has no flow")
     if block.tag == "td":
-        if len(nodes) < 2:
-            raise ValueError("join has no second cell")
-        if any(node.up is not block.up for node in nodes):
-            raise ValueError("rectangular cell merge cannot be projected")
-        block.attrs["colspan"] = str(sum(n.number("colspan") for n in nodes))
-        for cell in nodes[1:]:
-            block.kids.extend(cell.kids)
-            _drop(cell)
-        return
+        return merge(doc, block, nodes[-1])
     siblings = block.up.elements()
     second = next((n for n in siblings[siblings.index(block) + 1 :] if not _anchored(n)), None)
     if second is None or second.tag not in PARAGRAPHS:
@@ -318,14 +485,194 @@ def _join(block: Node, nodes: tuple[Node, ...]) -> None:
     block.tag, block.attrs = second.tag, {**second.attrs, "id": block.get("id")}
     block.kids.extend(second.kids)
     _drop(second)
+    for node in doc.html.walk():
+        for attr in ("href", "data-to"):
+            old = "#" + second.get("id") if attr == "href" else second.get("id")
+            if old and node.get(attr) == old:
+                node.attrs[attr] = ("#" if attr == "href" else "") + block.get("id")
     _marks(block)
+    return {}
 
 
 def expected_state(state: list[Unit], change: Node) -> list[Unit]:
     """Project the proposal, without using any asserted event after-values."""
+    # Word edits cannot reorder unrelated units. Keep their exact strings rather
+    # than serializing them again for each decision in a long history.
+    name = change.get("in").split(" ")[0]
+    local = next((u for u in state if u[1] == name and u[0]), None)
+    if (
+        local is not None
+        and not any(u[0] in ("aim-comments", "aim-ranges") for u in state)
+        and change.get("kind") in ("", "format")
+        and not any(n.tag == "aside" for n in change.walk())
+    ):
+        subset = [
+            u for u in state if not u[0] or u is local or u[0] in ("aim-comments", "aim-ranges")
+        ]
+        doc = state_document(subset, partial=True)
+        if not any(
+            n.tag == "aside" or n.tag == "a" and n.classes[:1] in (["fn"], ["en"])
+            for n in doc.main.walk()
+        ):
+            apply(doc, change)
+            changed = {key: (part, key, text) for part, key, text in doc.units()}
+            return [
+                changed.get(key, unit)
+                if key == name or unit[0] in ("aim-comments", "aim-ranges")
+                else unit
+                for unit in state
+                for key in [unit[1]]
+            ]
     doc = state_document(state)
+    apply(doc, change)
+    result = doc.units()
+    result.extend(u for u in state if u[1] == "aim:source")
+    return result
+
+
+def _delete_section(doc: Document, section: Node) -> None:
+    """The setup after a removed section break becomes the preceding setup."""
+    sections = [n for n in doc.main.elements() if n.tag == "hr"]
+    index = sections.index(section)
+    name = section.classes[1] if len(section.classes) > 1 else ""
+    if index:
+        previous = sections[index - 1]
+        previous.attrs["class"] = "section" + (" " + name if name else "")
+        previous.attrs["style"] = section.get("style")
+    elif name:
+        styles = doc.styles
+        default = styles.named("page").get("")
+        old = dict(default.decls) if default is not None else {}
+        selected = styles.named("page")[name]
+        inherited = {k: v for k, v in old.items() if k != "--page-start"}
+        for rule in styles.rules:
+            if rule.kind == "page" and rule.name:
+                rule.decls = list({**inherited, **dict(rule.decls)}.items())
+        replacement = Rule(
+            "@page", join_declarations(list({**old, **dict(selected.decls)}.items())), 0
+        )
+        if default is not None:
+            styles.rules[styles.rules.index(default)] = replacement
+        else:
+            styles.rules.insert(
+                1 if styles.rules and styles.rules[0].head == "main" else 0, replacement
+            )
+        assert doc.style_node is not None
+        doc.style_node.raw = styles.text()
+        doc.__dict__.pop("styles", None)
+    _drop(section)
+
+
+def apply(doc: Document, change: Node) -> None:
+    """Carry out one operation. Both editing and the checker call this kernel."""
+    with cached_grids():
+        _apply(doc, change)
+
+
+def _apply(doc: Document, change: Node) -> None:
     kind, what = change.get("kind"), change.get("of")
-    if kind == "add":
+    if kind not in (
+        "",
+        "add",
+        "delete",
+        "move",
+        "join",
+        "split",
+        "format",
+        "property",
+        "part",
+        "style-rule",
+    ):
+        raise ValueError("choose add, delete, move, join, split, format or a change of words")
+    if kind in ("delete", "move", "join") and not what:
+        raise ValueError(f"{kind} needs an of address; name the whole block, row, column or cell")
+    if kind in ("", "split") and not change.get("in"):
+        raise ValueError("name the text block with an in address")
+    places = (
+        Places(doc)
+        if kind != "part" and (doc.entries("aim-comments") or doc.entries("aim-ranges"))
+        else None
+    )
+    if kind == "style-rule":
+        selector = change.get("name")
+        styles = doc.styles
+        new_rules = []
+        for rule in styles.rules:
+            if selector in rule.selectors:
+                rule.selectors = [s for s in rule.selectors if s != selector]
+                if rule.selectors:
+                    new_rules.append(rule)
+            elif rule.head != selector:
+                new_rules.append(rule)
+        if "value" in change.attrs:
+            added = Styles(selector + "{" + change.get("value") + "}\n")
+            if added.rest or len(added.rules) != 1 or added.rules[0].head != selector:
+                raise ValueError("supply one style selector and its declarations")
+            new_rules.extend(added.rules)
+
+        def rank(rule: Rule) -> int:
+            if rule.kind == "page":
+                return 2 if rule.name else 1
+            if rule.kind in ("list", "table"):
+                return 3 if rule.kind == "list" else 9
+            if rule.head == "main":
+                return 0
+            if "--look" in rule.good:
+                return 7
+            if "--on" in rule.good:
+                return 6
+            return 5 if rule.head.startswith(".") else 4
+
+        assert doc.style_node is not None
+        doc.style_node.raw = "\n".join(r.text() for r in sorted(new_rules, key=rank)) + "\n"
+        doc.__dict__.pop("styles", None)
+    elif kind == "property":
+        name = change.get("name")
+        if name not in (
+            "title",
+            "author",
+            "subject",
+            "keywords",
+            "description",
+        ) and not name.startswith("property:"):
+            raise ValueError("choose a document property, or use the property: prefix")
+        if name == "title":
+            title = next(n for n in doc.head.elements() if n.tag == "title")
+            title.kids = [change.get("value")]
+        else:
+            target = next(
+                (n for n in doc.head.elements() if n.tag == "meta" and n.get("name") == name), None
+            )
+            if target is not None:
+                doc.head.kids.remove(target)
+            if "value" in change.attrs:
+                node = Node("meta", {"name": name, "content": change.get("value")})
+                node.up = doc.head
+                doc.head.kids.append(node)
+    elif kind == "part":
+        tag = change.get("part")
+        if tag not in ("aim-comments", "aim-ranges", "section", "datalist"):
+            raise ValueError("choose comments, ranges, page parts or an option list")
+        holder = doc.body if tag == "datalist" else doc.part(tag)
+        if holder is None:
+            holder = Node(tag, {"id": "page-parts"} if tag == "section" else {})
+            holder.up = doc.body
+            doc.body.kids.append(holder)
+        target = doc.ids.get(what)
+        if what and target is None:
+            raise ValueError(f"{what} is missing; read the part before replacing it")
+        if target is not None:
+            if target.up is not holder:
+                raise ValueError("target is in another part; read its address again")
+            index = holder.kids.index(target)
+            holder.kids[index : index + 1] = [clone(k) for k in change.elements()]
+            if tag == "aim-comments" and not change.elements():
+                holder.kids = [
+                    k for k in holder.kids if not isinstance(k, Node) or k.get("re") != what
+                ]
+        else:
+            holder.kids.extend(clone(k) for k in change.elements())
+    elif kind == "add":
         _new_blocks(doc, change, [clone(k) for k in change.elements()])
     elif what:
         if kind == "format" and doc.styles.target_carrier(what) is not None:
@@ -362,17 +709,45 @@ def expected_state(state: list[Unit], change: Node) -> list[Unit]:
                 for node in members:
                     _whole_format(doc, node, change)
             elif kind == "join":
-                _join(block, members)
+                if places is not None and block.tag in PARAGRAPHS and block.up is not None:
+                    siblings = block.up.elements()
+                    second = next(
+                        (n for n in siblings[siblings.index(block) + 1 :] if not _anchored(n)), None
+                    )
+                    if second is not None:
+                        places.join(block, second, len(text_of(block)))
+                mapped = _join(doc, block, members)
+                if places is not None and mapped:
+                    places.merge(mapped, block)
             elif kind == "delete":
-                if place.column and not place.row and not place.block:
-                    cells = grid(block)[0]
-                    for cell in {c for (_, x), c in cells.items() if x == place.column}:
-                        _drop(cell)
-                    for group in (k for k in block.elements() if k.tag == "colgroup"):
-                        _drop(group.elements()[place.column - 1])
+                if (
+                    (place.column or place.row)
+                    and not place.block
+                    and not (place.row and place.column)
+                ):
+                    table = doc.table(what.split(" ")[0])
+                    assert table is not None
+                    last = (
+                        resolve_address(
+                            doc, change.get("to"), whole=True, on=change.attrs.get("end")
+                        )
+                        if change.get("to")
+                        else place
+                    )
+                    if not isinstance(last, Place):
+                        raise ValueError(last.detail)
+                    delete_axis(
+                        table,
+                        place.column or place.row,
+                        last.column or last.row,
+                        columns=bool(place.column),
+                    )
                 else:
                     for node in members:
-                        _drop(node)
+                        if node.tag == "hr":
+                            _delete_section(doc, node)
+                        else:
+                            _drop(node)
                 _drop_lost_notes(doc)
             elif kind == "move":
                 moved = list(members)
@@ -384,13 +759,44 @@ def expected_state(state: list[Unit], change: Node) -> list[Unit]:
     else:
         block = _block(doc, change.get("in"))
         if kind == "split":
+            cut = _quote(block, change, change.get("on"))[1]
             _split(doc, block, change)
+            if places is not None and block.up is not None:
+                siblings = block.up.elements()
+                places.split(block, siblings[siblings.index(block) + 1], cut)
         else:
+            if places is not None:
+                places.words(
+                    block,
+                    [(a, b, sum(map(_width, kids))) for a, b, kids in _word_edits(block, change)],
+                )
             _edit_words(doc, block, change)
+    changed_grids()
     _order_notes(doc)
-    result = doc.units()
-    result.extend(u for u in state if u[1] == "aim:source")
-    return result
+    proposal_id = change.get("id")
+    if proposal_id:
+        payload = change.elements()
+        landed = payload[0].get("id") if kind == "add" and payload else change.get("in")
+        if landed:
+            for entry in doc.entries("aim-comments"):
+                address = entry.get("in")
+                if address == proposal_id or address.startswith(proposal_id + " "):
+                    entry.attrs["in"] = landed + address[len(proposal_id) :]
+    if places is not None:
+        places.write(doc)
+    from .lint import normalize
+
+    normalize(doc)
+    # Repair parent links for moved inline content and update the live id index.
+    ids = doc.ids
+    live: dict[str, Node] = {}
+    for node in doc.html.walk():
+        if node.get("id"):
+            live[node.get("id")] = node
+        for child in node.elements():
+            child.up = node
+    ids.clear()
+    ids.update(live)
 
 
 def _unchanged_words(before: Node, after: Node, change: Node) -> bool:
@@ -430,10 +836,42 @@ def _unchanged_words(before: Node, after: Node, change: Node) -> bool:
 def _check_tweak(before: list[Unit], after: list[Unit], change: Node, keys: set[str]) -> None:
     kind = change.get("kind")
     if kind == "add":
-        # A replacement payload occupies the same newly added units. A table
-        # reshaping is a different operation.
+        expected = state_document(expected_state(before, change))
+        actual_doc = state_document(after)
+        for key in keys:
+            left, right = expected.ids.get(key), actual_doc.ids.get(key)
+            if left is None or right is None or structure(left) != structure(right):
+                raise ValueError(
+                    "a table tweak changes its grid or cell blocks; propose a separate operation"
+                )
         if change.get("in"):
-            raise ValueError("a tweak changes a table addition")
+            address = change.get("in")
+            target = address.split(" ")[0]
+            left_table, right_table = expected.table(target), actual_doc.table(target)
+            if left_table is None or right_table is None:
+                raise ValueError("table addition has no target table")
+            left_cells, _, _ = grid(left_table)
+            right_cells, _, _ = grid(right_table)
+            payload = change.elements()[0]
+            rows = rows_of(payload)
+            after_at = change.get("after")
+            offset = int(after_at[1:])
+            added_rows = after_at.startswith("r")
+            amount = len(rows) if added_rows else grid(payload)[2]
+            row_only = int(address.split(" r")[1]) if " r" in address else 0
+            for (row, column), cell in left_cells.items():
+                selected = offset < (row if added_rows else column) <= offset + amount
+                selected &= not row_only or row == row_only
+                if not selected and inline([cell]) != inline([right_cells[row, column]]):
+                    raise ValueError("a tweak changes a pre-existing cell")
+            for row, (left_row, right_row) in enumerate(
+                zip(rows_of(left_table), rows_of(right_table), strict=True), 1
+            ):
+                if (
+                    not (added_rows and offset < row <= offset + amount)
+                    and left_row.attrs != right_row.attrs
+                ):
+                    raise ValueError("a tweak changes a pre-existing row")
         return
     if kind not in ("", "format"):
         raise ValueError(f"a tweak changes the {kind} operation")
@@ -511,6 +949,10 @@ def verify_decision(
     if targets != changed:
         raise ValueError("the batch touches different targets than the proposal")
     actual = values(after)
+    if actual.keys() != projected.keys() or any(
+        actual[key] != projected[key] for key in projected.keys() - changed
+    ):
+        raise ValueError("the result changes material outside the proposed operation")
     different = {key for key in changed if projected.get(key) != actual.get(key)}
     order = [u[1] for u in expected if u[1] in actual]
     if order != [u[1] for u in after if u[1] in projected]:

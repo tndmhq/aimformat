@@ -1142,6 +1142,30 @@ each the new cells (`P023`). Where a merged cell runs across the place, its row
 is empty and the cell grows. The new `col` gets the width that its first cell
 states, or that of the column before it **[designed here]**.
 
+**Merging cells.** The rectangle is wholly within `thead` or wholly outside it.
+It includes each intersected merged cell in full. The top-left cell survives,
+with its id and cell properties except width. Its lower border and border towards
+the last column come from the last cell. Its contents are the selected cell flows
+in row and column order. Bare text becomes a paragraph carrying its class and
+paragraph and text properties. A sole empty paragraph with no own formatting and
+no incoming reference contributes nothing. If a cell ends in a table and more
+blocks follow, insert the implicit paragraph of section 7.1 between them. A nested
+table is an ordinary block here. References to removed cells name the survivor.
+
+For example, merging the four cells in `<tr><td>A</td><td>B</td></tr>` followed by
+`<tr><td>C</td><td>D</td></tr>` produces one cell with `rowspan="2"`, `colspan="2"`
+and `<p>A</p><p>B</p><p>C</p><p>D</p>`. Selecting a rectangle whose left edge cuts
+a `colspan="2"` cell is a wrong twin and is refused. Selecting across the end of
+`thead` is another wrong twin.
+
+**Deleting through merged cells.** A partly intersected cell loses the deleted
+rows or columns from its span and retains all contents. If its origin is deleted,
+its origin becomes the first surviving coordinate. Only a wholly deleted cell
+goes. Cells affected by a column deletion omit their own width. For example,
+deleting the first column through `<td colspan="2">A</td>` leaves `<td>A</td>`;
+a result which loses `A` is a wrong twin. Deleting an origin row through a cell
+with `rowspan="2"` moves that cell, with its contents, into the next row.
+
 **Words that were moved** are a deletion and an insertion; the insertion names
 the other with `from="c-9"`.
 
@@ -1287,6 +1311,13 @@ have that hash (`H011`).
   the base reads before.
 - A base was pending, or settled in the same batch. An accepted change is not
   pending any more unless a later `reopened` event takes back the decision.
+
+A tweak of a proposed table, row or cell may change its words, marks, styles,
+cell looks and row heights. It preserves rows, columns and column widths, spans,
+`thead`, and the sequence of blocks in each cell, recursively in nested tables.
+For example, replacing the text in a proposed `<td>A</td>` with bold `B` is a
+tweak; adding another cell or replacing a paragraph with a nested table is a
+wrong twin. Deletions, moves and joins have no tweak.
 
 Places follow the text ([10.1](#101-places)). So when the document changed
 between two states of a change, its author, time, reason, kind and new words are

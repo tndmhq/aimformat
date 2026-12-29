@@ -9,6 +9,7 @@ required to add entries.)
 
 | Date | Type | Entry | Status | What |
 |---|---|---|---|---|
+| 2026-12-29 06:10 | decision | [core-06-operations](2026-12-29_0610_decision_core-06-operations.md) | active | Table operation semantics, resource limits and retained state caching |
 | 2026-12-29 05:09 | decision | [core-06-review](2026-12-29_0509_decision_core-06-review.md) | active | Grammar decisions and review corrections of the 0.6 core; proposals until the maintainer confirms them. |
 | 2026-12-28 22:00 | decision | [spec-0-6-new-grammar](2026-12-28_2200_decision_spec-0-6-new-grammar.md) | active (proposed, not confirmed) | spec.md rewritten for 0.6: styles, one block per line, changes and comments beside the text, kept Word parts; 0.5 documents are converted once. Lists every form designed while writing it, for review |
 | 2026-11-08 14:42 | plan | [pr40-x5-self-anchored-move](2026-11-08_1442_plan_pr40-x5-self-anchored-move.md) | done | Implement X5 in #40: _lands_nothing() skips a true no-op move, its chained cards re-keyed onto the target; a self-anchored move with earlier cards in its zone lands after them unless the lane's replay sees it land nothing; a table or list whose members all go is not written whole, moved or with a modify pending, even with a row added; 66 test cases from both reviews and round 6; fuzz re-run |

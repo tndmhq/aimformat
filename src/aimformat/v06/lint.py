@@ -68,7 +68,6 @@ from .tree import (
     TooMuch,
     ancestors,
     block_lines,
-    clone,
     head_rank,
     holds_blocks,
     inline,
@@ -85,6 +84,41 @@ def from_one(text: str, name: str) -> Seen:
 
 class Check:
     """All rules over one document. ``found`` holds (code, line, message)."""
+
+    @classmethod
+    def changed(cls, document: Document, roots: list[Node]) -> Check:
+        """Validate edited units and global links in an already checked document.
+
+        Retained events are constructed by the operation kernel. Replaying the
+        entire old history is an open/check operation, not a per-keystroke check.
+        """
+        check = cls.__new__(cls)
+        check.doc = document
+        check.text = ""
+        check.lines = []
+        check.found = []
+        check.used = set()
+        check.lane = {}
+        check.new_ones = []
+        check.order = {id(n): i for i, n in enumerate(document.body.walk())}
+        check.kid_at = {id(k): i for n in document.body.walk() for i, k in enumerate(n.kids)}
+        check.check_styles()
+        for root in roots:
+            check.vocabulary(root)
+            if root.tag in PARAGRAPHS:
+                check.check_text(root)
+            elif root.tag == "table":
+                check.check_table(root)
+            elif root.tag in ("aside", "figure", "aim-comment", "header", "footer"):
+                check.either(root)
+        check.identifiers()
+        check.notes_and_parts()
+        check.references()
+        check.people()
+        check.changes()
+        check.remarks()
+        check.pictures()
+        return check
 
     def __init__(self, text: str, *, document: Document | None = None):
         self.found: list[tuple[str, int, str]] = []
@@ -1489,8 +1523,11 @@ class Check:
             self.say("X006", part.line, bad[:160])
 
     def caches(self) -> None:
-        doc, now = self.doc, doc_hash(self.doc.units(), self.doc.pictures)
+        doc = self.doc
         raw = doc.script("aim-meta+json")
+        if not raw and not doc.script("aim-embeddings+jsonl"):
+            return
+        now = doc_hash(doc.units(), doc.pictures)
         try:
             meta = json.loads(raw) if raw else {"toc": [], "toc_doc_hash": now}
             if (
@@ -1869,12 +1906,10 @@ def refused_rules(css: str, doc: Document) -> str:
     return ""
 
 
-def canonical(doc: Document) -> str:
-    """The document in its one spelling."""
-    root = clone(doc.root)
-    head, body = root.elements()[0].elements()
-    head.kids = [*sorted(head.elements(), key=head_rank)]
-    for node in root.walk():
+def normalize(doc: Document) -> None:
+    """Normalize a mutable tree before recording its resulting history units."""
+    doc.head.kids = [*sorted(doc.head.elements(), key=head_rank)]
+    for node in doc.root.walk():
         holds = REG["elements"].get(node.tag, {}).get("children", ["text"])
         if holds_blocks(node) or not {"text", "words"} & set(holds):
             node.kids = [k for k in node.kids if isinstance(k, Node) or k.strip()]
@@ -1889,7 +1924,7 @@ def canonical(doc: Document) -> str:
                 carrier_of(named) if named else doc.styles.target_carrier(node.get("of")) or ""
             )
             node.attrs["style"] = join_declarations(tidy(node.style, carrier))
-        if node.tag == "style" and node.up is head:
+        if node.tag == "style" and node.up is doc.head:
             styles = Styles(node.raw)
             styles.tidy()
             node.raw = styles.text()
@@ -1900,7 +1935,15 @@ def canonical(doc: Document) -> str:
                 node.raw = json_line(json.loads(node.raw))
             except UNREADABLE:
                 pass  # M003
-    return serialize(root, lambda raw: Styles(raw).text())
+
+
+def canonical(doc: Document) -> str:
+    """The document in its one spelling."""
+    from .tree import copy_document
+
+    copied = copy_document(doc)
+    normalize(copied)
+    return serialize(copied.root, lambda raw: Styles(raw).text())
 
 
 # ---------------------------------------------- nesting of marks, one spelling

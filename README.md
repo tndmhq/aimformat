@@ -51,6 +51,9 @@ bare document.
 
 The spec is a v0.6 draft; breaking changes are possible until 1.0. What
 each revision added: [status and roadmap](#status-and-roadmap).
+The separate [0.6 Python core](docs/core-0.6.md) provides addressed editing and
+retained-decision checks; its guide lists the proposal forms still requiring a
+format decision.
 
 ## Install
 
