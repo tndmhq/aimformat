@@ -7,7 +7,7 @@ from typing import Protocol
 
 from .content import grid, rows_of, text_of
 from .registry import LISTS, NAME, NBSP, NOT_IN_CSS, PARAGRAPHS, REG
-from .styles import SIDES, css_text, four, level_kind, list_use, shortest, side
+from .styles import SIDES, computed_style, css_text, four, level_kind, list_use, shortest, side
 from .tree import Document, Node, ancestors, holds_blocks
 
 METRICS = {
@@ -216,13 +216,6 @@ def lacking(doc: Document, d: dict[str, str], under: dict[str, str], classes: se
     css, font = [], d.get("font-family", under.get("font-family", '"Times New Roman"'))
     if "--line" in d or "font-family" in d:
         css.append("line-height:" + line_height(d.get("--line", under.get("--line", "1")), font))
-    if "--underline" in d:
-        kind, _, colour = d["--underline"].partition(" ")
-        look = next((v for k, v in LINE_KIND.items() if k in kind), "solid")
-        line = "none" if kind == "none" else f"underline {look} {colour}".rstrip()
-        css.append(f"text-decoration:{line}")
-    if "--strike" in d:
-        css.append("text-decoration:line-through double")
     if "--kern" in d:
         css.append("font-kerning:" + ("none" if d["--kern"] == "none" else "normal"))
     if d.get("--auto-space", "none") != "none":
@@ -382,7 +375,164 @@ def engine_css(doc: Document) -> str:
             name = n.classes[1] if len(n.classes) > 1 else "auto"
             here = f"#{css_name(n.get('id'))}~*"
             sheet.add(REST + n.line / 1e9, here, f"page:{css_name(name)}")
+    decoration_rules(doc, sheet, nodes)
+    final_cell_lines(doc, sheet, nodes)
     return fixed_rules(doc) + "".join(out) + sheet.text()
+
+
+PAINT_TAGS = {
+    "main",
+    "section",
+    "header",
+    "footer",
+    "figure",
+    "aside",
+    "nav",
+    "table",
+    "thead",
+    "tbody",
+    "tr",
+    "td",
+    *PARAGRAPHS,
+    "span",
+    "a",
+    "b",
+    "i",
+    "u",
+    "s",
+    "sup",
+    "sub",
+    "aim-keep",
+    "aim-change",
+    "aim-comment",
+    "aim-changes",
+    "aim-comments",
+}
+DECORATIONS = ("--underline", "--strike")
+
+
+def paint_selector(node: Node) -> str:
+    attrs = "".join(
+        f"[{name}={css_string(node.get(name))}]"
+        for name in ("class", "style")
+        if name in node.attrs
+    )
+    return node.tag + attrs
+
+
+def contextual_paint(node: Node) -> str:
+    parts = []
+    for item in [node, *ancestors(node)]:
+        if item.tag not in PAINT_TAGS:
+            break
+        selector = paint_selector(item)
+        if item.up is not None:
+            selector += f":nth-child({item.up.elements().index(item) + 1})"
+        if item.tag == "tr" and item.up is not None and item.up.tag == "table":
+            row_number = [k for k in item.up.elements() if k.tag == "tr"].index(item) + 1
+            selector = "tbody>" + selector.split(":nth-child(")[0] + f":nth-child({row_number})"
+        parts.append(selector)
+    return ">".join(reversed(parts))
+
+
+def decoration_rules(doc: Document, sheet: Sheet, nodes: list[Node]) -> None:
+    styles = doc.styles
+    rule_selectors = {
+        selector
+        for rule in styles.rules
+        for selector in rule.selectors
+        if any(name in rule.good for name in DECORATIONS)
+    }
+    table_styles = {
+        rule.name
+        for rule in styles.named("table").values()
+        if any(set(part.good) & set(DECORATIONS) for part in rule.inner)
+    }
+    if (
+        not rule_selectors
+        and not table_styles
+        and not any(
+            node.tag in ("u", "s")
+            or "--underline:" in node.get("style")
+            or "--strike:" in node.get("style")
+            for node in nodes
+        )
+    ):
+        return
+    groups: dict[str, list[tuple[Node, str]]] = {}
+    for node in nodes:
+        if node.tag not in PAINT_TAGS:
+            continue
+        direct = (
+            node.tag in rule_selectors
+            or node.tag in ("u", "s")
+            or any("." + c in rule_selectors for c in node.classes)
+            or any(key + ":" in node.get("style") for key in DECORATIONS)
+            or node.tag == "a"
+            and not node.classes
+            and ".hyperlink" in rule_selectors
+            or node.tag in ("td", "aside")
+            and "p" in rule_selectors
+        )
+        cell = (
+            node.tag in ("td", *PARAGRAPHS)
+            and table_styles
+            and any(
+                n.tag == "table" and table_styles.intersection(n.classes) for n in ancestors(node)
+            )
+        )
+        if not direct and not cell:
+            continue
+        look = computed_style(styles, node)
+        under, _, colour = look["--underline"].partition(" ")
+        strike = look["--strike"]
+        words = []
+        if under != "none":
+            words.append("underline")
+        if strike != "none":
+            words.append("line-through")
+        if under != "none":
+            words.append(next((v for k, v in LINE_KIND.items() if k in under), "solid"))
+            if colour:
+                words.append(colour)
+        elif strike == "double":
+            words.append("double")
+        body = "text-decoration:" + (" ".join(words) or "none")
+        groups.setdefault(paint_selector(node), []).append((node, body))
+    for selector, group in groups.items():
+        # A classless link selector must not restyle reference and note links.
+        if any(n.tag == "a" and not n.classes for n, _ in group):
+            if selector == "a":
+                selector = "a[href]:not([class])"
+        values = {body for _, body in group}
+        if len(values) == 1 and (selector != "a" or not rule_selectors):
+            sheet.add(REST, selector, group[0][1], strong=True)
+        else:
+            for node, body in group:
+                sheet.add(REST, contextual_paint(node), body, strong=True)
+
+
+def final_cell_lines(doc: Document, sheet: Sheet, nodes: list[Node]) -> None:
+    for cell in nodes:
+        if cell.tag != "td":
+            continue
+        children = cell.elements()
+        if not children or children[-1].tag != "table":
+            continue
+        paragraph = Node("p", {})
+        paragraph.up = cell
+        look = computed_style(doc.styles, paragraph)
+        height = height_of(look)
+        if re.fullmatch(r"[0-9.]+", height):
+            height += "em"
+        size = look["font-size"]
+        sheet.add(
+            REST,
+            contextual_paint(cell) + ":has(>table:last-child)",
+            f'content:"";display:block;font-size:{size};min-height:{height}',
+            "::after",
+            strong=True,
+        )
 
 
 INDENTS = ("padding-left", "padding-right", "text-indent")

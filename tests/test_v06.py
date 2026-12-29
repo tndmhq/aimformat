@@ -722,6 +722,7 @@ EVENT = {  # another right-looking value for each field of an event
     "source": "chat",
     "change": "c-9",
     "decision": "accepted",
+    "reopens": 2,
     "proposed": CHANGE,
     "tweaked": True,
     "base": {"before": CHANGE, "after": CHANGE},
@@ -1036,7 +1037,18 @@ def test_a_decision_can_be_undone():
         text = text.replace("</aim-changes>", change + "\n</aim-changes>").replace(*body, 1)
         return v06.Check(text).codes - {"M001", "M005"}
 
-    assert codes(log, back["rejected"]) == set()
+    assert "H006" in codes(log, back["rejected"])
+    reopen = {
+        "kind": "resolution",
+        "decision": "reopened",
+        "reopens": log[8]["seq"],
+        "change": log[8]["change"],
+        "seq": 16,
+        "batch": "b7",
+        "by": log[8]["by"],
+        "t": "2026-11-05T11:50Z",
+    }
+    assert codes([*log, reopen], back["rejected"]) == set()
     assert codes(log, back["rejected"].replace("Not decided", "Decided")) == {"H006"}
     assert "H006" in codes(log, back["accepted"])
     undo = {**log[7], "kind": "direct_edit", "origin": "undo", "seq": 16, "batch": "b7"}
@@ -1044,7 +1056,9 @@ def test_a_decision_can_be_undone():
     for name in ("change", "decision", "proposed", "tweaked"):
         undo.pop(name, None)
     body = (log[7]["after"], log[7]["before"])
-    assert codes([*log, undo], back["accepted"], body) == set()
+    assert "H006" in codes([*log, undo], back["accepted"], body)
+    reopen.update(reopens=log[7]["seq"], change=log[7]["change"], seq=17)
+    assert codes([*log, undo, reopen], back["accepted"], body) == set()
 
 
 def test_registry_is_one_consistent_set():

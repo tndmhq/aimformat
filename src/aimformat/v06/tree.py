@@ -123,7 +123,7 @@ class _Builder(HTMLParser):
         self, tag: str, attrs: list[tuple[str, str | None]], closed: bool = False
     ) -> None:
         line = self.getpos()[0]
-        if len(self.open) >= MOST["elements inside each other"]:
+        if len(self.open) > MOST["elements inside each other"]:
             raise TooMuch(f"line {line}: <{tag}> is nested too deep")
         foreign = any(n.tag in ("svg", "math") for n in self.open) or tag == "svg"
         names = [SVG_ATTRS.get(k, k) if foreign else k for k, _ in attrs]
@@ -284,6 +284,11 @@ def flow_lines(node: Node) -> list[str]:
     return [line for kid in node.elements() for line in block_lines(kid)]
 
 
+def _raw_lines(raw: str) -> list[str]:
+    text = raw.strip("\n")
+    return text.split("\n") if text else []
+
+
 def body_part(node: Node) -> list[str]:
     """The lines of one part of the body. What only programs read, the event
     lists aside, is one line, however long."""
@@ -295,7 +300,7 @@ def body_part(node: Node) -> list[str]:
     if node.tag == "aim-assets":
         return [inline([node])]
     if node.get("type").endswith("+jsonl"):
-        return [open_tag(node), *node.raw.strip("\n").split("\n"), end]
+        return [open_tag(node), *_raw_lines(node.raw), end]
     return [open_tag(node) + node.raw.strip("\n") + end]
 
 
@@ -305,7 +310,7 @@ def serialize(root: Node, style_text: Callable[[str], str] = str) -> str:
     out = ["<!doctype html>", open_tag(page), "<head>"]
     for node in head.elements():
         if node.tag == "style":
-            rules = style_text(node.raw).strip("\n").split("\n")
+            rules = _raw_lines(style_text(node.raw))
             out += [open_tag(node), *rules, "</style>"]
         else:
             out.append(inline([node]))

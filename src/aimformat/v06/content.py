@@ -44,18 +44,22 @@ def grid(table: Node) -> tuple[dict[tuple[int, int], Node], list[int], int]:
     for y, row in enumerate(rows, 1):
         x = 1 + int(row.look.get("--before", 0))
         mine: dict[int, int] = {}
+        over = False
         for cell in row.elements():
             while x in down:
                 x += 1
             if x > most:
+                over = True
                 break
             cells[(y, x)] = cell
             wide, high = cell.number("colspan"), cell.number("rowspan")
-            mine |= {x + i: high for i in range(wide)}
+            over |= x + wide - 1 > most
+            mine.update((col, high) for col in range(x, min(x + wide, most + 1)))
             x += wide
         last = max([*down, *mine], default=x - 1)
         clash = bool(down.keys() & mine.keys())  # a wide cell over one from above
-        widths.append(-1 if clash else last + int(row.look.get("--after", 0)))
+        width = last + int(row.look.get("--after", 0))
+        widths.append(max(most + 1, width) if over else -1 if clash else width)
         down = {c: n - 1 for c, n in {**down, **mine}.items() if n > 1}
     cols = sum(len(k.elements()) for k in table.elements() if k.tag == "colgroup")
     return cells, widths, cols or max(widths, default=0)

@@ -299,7 +299,7 @@ def spec_tables() -> str:
         ),
         table(["`target`", "Is"], [[k, v] for k, v in h["targets"].items()]),
         f"`decision` is {ticks(h['decisions'])}. `origin` is {ticks(h['origins'])}; "
-        "left out, it is `user`.",
+        "left out, it is `user`. A `reopened` decision requires `reopens` and has no action.",
     )
     s = r["security"]
     part(
@@ -435,8 +435,12 @@ def stand_ins(example: str) -> tuple[dict[str, int], list[str], str]:
             else:
                 rules[f".{name}{{--on:text;font-weight:bold}}"] = 6
     for name in re.findall(r"--(?:based-on|next|link):([\w-]+)", example):
-        if name not in (*PARAGRAPHS, "none") and f".{name}{{" not in example:
-            rules[f".{name}{{margin:0}}"] = 5
+        if name == "none":
+            continue
+        if name in PARAGRAPHS:
+            rules.setdefault(f"{name}{{}}", 4)
+        elif f".{name}{{" not in example:
+            rules[f".{name}{{}}"] = 5
     for name, level in re.findall(r"--list:([\w-]+)[/\w-]* (\d)", example):
         rules[f'@list {name}{{\n{level}{{--text:"%{level}."}}\n}}'] = 3
     if m := re.match(r"@list ([\w-]+)/", example):

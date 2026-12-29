@@ -10,6 +10,7 @@ from dataclasses import asdict
 
 from .address import AddressError, guard_error, locate_text, sections
 from .content import grid, list_numbers, marked, pieces, rows_of, shown_reference, text_of
+from .decision import state_document
 from .engine import engine_css
 from .history import (
     a_day,
@@ -22,6 +23,7 @@ from .history import (
     picture_hash,
     picture_size,
     projection,
+    read_change,
     read_source,
     replay,
     sha,
@@ -273,9 +275,11 @@ class Check:
                 names[name] = s
             for name in ("--based-on", "--next", "--link"):
                 other = rule.get(name)
-                if other and other not in (*PARAGRAPHS, "none"):
-                    self.used.add(other)
-                    if not styles.of("." + other):
+                if other and other != "none":
+                    selector = other if other in PARAGRAPHS else "." + other
+                    if selector.startswith("."):
+                        self.used.add(other)
+                    if selector not in styles.with_selector:
                         self.say("V005", rule.line, f"{name}:{other}")
             use = rule.get("--list")
             if use and use != "none" and styles.level(use) is None:
@@ -304,6 +308,9 @@ class Check:
                 if not (rule.kind == "table" and d[0] in ("--name", "--based-on"))
             ]
             self.declarations(names, carrier, rule.line)
+            if rule.kind == "table" and (parent := inner.get("--based-on")) and parent != "none":
+                if parent not in self.doc.styles.named("table"):
+                    self.say("V005", rule.line, f"--based-on:{parent}")
             if rule.kind == "list" and "/" not in rule.name and not inner.get("--text"):
                 self.say("V006", rule.line, f"{rule.head} {inner.head} has no --text")
 
@@ -315,6 +322,8 @@ class Check:
                 self.say("V026", line, f"{name}: use {OTHER_SPELLING[name]}")
             elif name not in PROPS:
                 self.say("V007", line, name)
+            elif name == "--list" and carrier in ("table", "part"):
+                self.say("V023", line, "--list: write it on the paragraphs")
             elif carrier not in PROPS[name]["on"]:
                 self.say("V023", line, f"{name} on {REG['carriers'].get(carrier, carrier)}")
             elif not fits(name, value, carrier):
@@ -324,12 +333,12 @@ class Check:
             self.say("V006", line, "a property twice in one rule")
 
     # --------------------------------------------------------- vocabulary
-    def vocabulary(self) -> None:
+    def vocabulary(self, root: Node | None = None) -> None:
         """One walk over every element, wherever it stands: main, headers,
         changes, comments, pictures, formulas, HTML blocks. What is not in
         the closed lists for its place is reported."""
         doc, sec = self.doc, REG["security"]
-        for n in doc.html.walk():
+        for n in (root if root is not None else doc.html).walk():
             above = [u.tag for u in ancestors(n)]
             self.addresses(n)
             texts = [k for k in n.kids if isinstance(k, str)]
@@ -427,7 +436,11 @@ class Check:
                 if mark := AS_MARK.get((name, value)):
                     self.say("V026", n.line, f"{name}:{value} is written <{mark}>")
         use = n.look.get("--list", "none")
-        if use != "none" and self.doc.styles.level(use) is None:
+        if (
+            use != "none"
+            and not getattr(self, "_checking_history", False)
+            and self.doc.styles.level(use) is None
+        ):
             self.say("V024", n.line, use)
         for a in n.attrs.keys() & FITS.keys() - {"at"}:
             pattern, value = FITS[a].pattern, n.get(a)
@@ -439,7 +452,7 @@ class Check:
                 )
             if not re.fullmatch(pattern, value) or (a == "data-date" and not a_day(value)):
                 self.say("V003", n.line, f"{a}={value[:60]!r}")
-        if n.tag != "aim-change":
+        if n.tag != "aim-change" and not getattr(self, "_checking_history", False):
             self.class_names(n, carrier)
         if "data-field" in n.attrs:
             if code := field_error(n.get("data-field")):
@@ -481,7 +494,7 @@ class Check:
                 sorts.append("table")
                 continue
             own = styles.of("." + cls)
-            if not own:
+            if "." + cls not in styles.with_selector:
                 self.say("V005", n.line, cls)
                 continue
             sort = styles.sort_of("." + cls)
@@ -1122,14 +1135,20 @@ class Check:
             return
         style = n.get("as")
         if block is None:
+            name = n.get("of")
+            carrier = doc.styles.target_carrier(name)
+            if carrier is None:
+                self.say("V005", n.line, f"format of {name}")
+                return
             fits = not style and "style" in n.attrs
+            if name.startswith("."):
+                self.used.add(name[1:])
         elif block.tag == "table":
             fits = style == "none" or style in doc.styles.named("table")
         elif block.tag in PARAGRAPHS:
-            named_style = doc.styles.of("." + style)
             fits = (
                 style in PARAGRAPHS
-                or bool(named_style)
+                or "." + style in doc.styles.with_selector
                 and doc.styles.sort_of("." + style) == "pstyle"
             )
         else:
@@ -1139,7 +1158,11 @@ class Check:
         for cls in n.classes:
             if block is not None and block.tag != "hr" and doc.styles.sort_of("." + cls) != "look":
                 self.say("V013", n.line, f"{cls}: the style is named by `as`")
-        self.declarations(n.style, carrier_of(block) if block else "pstyle", n.line)
+        self.declarations(
+            n.style,
+            carrier_of(block) if block else doc.styles.target_carrier(n.get("of")) or "",
+            n.line,
+        )
         self.used |= {style, *n.classes}
         if block is not None:
             named = [c for c in block.classes if doc.styles.sort_of("." + c) != "look"]
@@ -1498,6 +1521,7 @@ class Check:
         for i, line in enumerate(raw.split("\n"), start + 1):
             if len(line.encode()) > MOST["history line"]:
                 self.say("X010", i, "history line too long")
+                return
             try:
                 event = json.loads(line)
             except UNREADABLE:
@@ -1528,7 +1552,7 @@ class Check:
         gone: set[str] = set()
         settled: dict[tuple[str, str], str] = {}
         for i, event in enumerate(log):
-            if event["kind"] == "resolution":  # the first event of a decision holds the change
+            if event["kind"] == "resolution" and event["decision"] != "reopened":
                 key, said = (event["change"], event["batch"]), event["decision"] + event["by"]
                 if ("proposed" in event) == (key in settled) or settled.get(key, said) != said:
                     self.say(
@@ -1542,7 +1566,7 @@ class Check:
                 if event.get("origin") not in ("undo", "redo"):
                     self.say("S048", start, event["target"])
         try:
-            state = replay(self.doc, log)
+            state = replay(self.doc, log, self.retained_proposals)
         except ValueError as e:
             self.say("H006", start, str(e))
             return
@@ -1556,7 +1580,51 @@ class Check:
         elif first["seq"] == 1 and any(p for p, _, _ in state):
             self.say("H009", start)
 
+    def retained_proposals(self, event: dict, state: list[tuple[str, str, str]]) -> None:
+        line = self.doc.part("script", "application/aim-history+jsonl")
+        event_line = line.line if line is not None else 0
+        saved_doc = self.doc
+        self.doc = state_document(state)
+        fragments = [event["proposed"]] if "proposed" in event else []
+        if "base" in event:
+            fragments.extend(event["base"].values())
+        start = len(self.found)
+        try:
+            for fragment in fragments:
+                change = read_change(fragment)
+                lane = Node("aim-changes", {})
+                change.up = lane
+                lane.kids = [change]
+                self.vocabulary(change)
+                if change.get("kind") == "format" and "style" in change.attrs:
+                    target = change.get("of")
+                    carrier = self.doc.styles.target_carrier(target)
+                    if carrier is None and target.startswith("@page"):
+                        self.say("V005", event_line, f"format of {target}")
+                        carrier = "page"
+                    block = self.doc.at(target)
+                    if block is not None:
+                        carrier = carrier_of(block)
+                    if carrier is None:
+                        self.say("V005", event_line, f"format of {target}")
+                    else:
+                        self.declarations(change.style, carrier, event_line)
+        except ValueError as exc:
+            self.say("H006", event_line, str(exc))
+        finally:
+            self.doc = saved_doc
+        self.found[start:] = [(code, event_line, detail) for code, _, detail in self.found[start:]]
+
     def origin(self, first: dict, state: list[tuple[str, str, str]], line: int) -> None:
+        start = len(self.found)
+        self._checking_history = True
+        try:
+            self.vocabulary(state_document(state).html)
+        except Broken as exc:
+            self.say("H006", line, str(exc))
+        finally:
+            self._checking_history = False
+        self.found[start:] = [(code, line, detail) for code, _, detail in self.found[start:]]
         lines = projection(state, self.doc.pictures)
         if doc_hash_of(lines) != first["doc_hash"]:
             self.say("H008", line)
@@ -1722,7 +1790,7 @@ def alone(selector: str) -> list[str]:
 def _forms() -> list[tuple[str, re.Pattern[str], set[str]]]:
     names, out = REG["engine"]["names"], []
     for what, pattern, sets in REG["engine"]["forms"]:
-        for name, meant in names.items():
+        for name, meant in reversed(list(names.items())):
             pattern = pattern.replace(f"<{name}>", f"(?:{meant})")
         out.append((what, re.compile(pattern), set(sets.split())))
     return out
@@ -1761,7 +1829,10 @@ def refused_rules(css: str, doc: Document) -> str:
             what, sets = found[0]
             for name, value in decls:
                 bare = re.sub(STRING, "", value)
-                said = {css_text(s) for s in re.findall(STRING, value)}
+                try:
+                    said = {css_text(s) for s in re.findall(STRING, value)}
+                except ValueError as exc:
+                    return str(exc)
                 if name not in sets:
                     return f"{name} on {selector}"
                 if set(re.findall(r"([\w-]+)\(", bare)) - SAID or re.search(r"[@\\]|//", bare):
@@ -1794,7 +1865,10 @@ def canonical(doc: Document) -> str:
             node.attrs["class"] = " ".join(sorted(node.classes, key=doc.styles.rank))
         if "style" in node.attrs:
             named = doc.at(node.get("of")) if node.tag == "aim-change" else node
-            node.attrs["style"] = join_declarations(tidy(node.style, carrier_of(named)))
+            carrier = (
+                carrier_of(named) if named else doc.styles.target_carrier(node.get("of")) or ""
+            )
+            node.attrs["style"] = join_declarations(tidy(node.style, carrier))
         if node.tag == "style" and node.up is head:
             styles = Styles(node.raw)
             styles.tidy()

@@ -20,7 +20,7 @@ from .content import (
 )
 from .registry import HEADINGS, MARK, PARAGRAPHS
 from .styles import list_use
-from .tree import Document, Node, ancestors, holds_blocks, loads
+from .tree import UNREADABLE, Broken, Document, Node, ancestors, holds_blocks, loads
 
 StoryKind = Literal["body", "note", "header", "footer", "textbox", "comment"]
 
@@ -58,8 +58,13 @@ CONTAINERS = {
 
 def text_stories(document: Document | str | bytes) -> list[Story]:
     """Return document-order text and the view that shows all pending words."""
-    doc = document if isinstance(document, Document) else loads(document)
-    return _Stories(doc).read()
+    try:
+        doc = document if isinstance(document, Document) else loads(document)
+        return _Stories(doc).read()
+    except Broken:
+        raise
+    except UNREADABLE as exc:
+        raise Broken("cannot read the document's text") from exc
 
 
 @dataclass(frozen=True)

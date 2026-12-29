@@ -6,8 +6,17 @@ import re
 from collections.abc import Iterator
 from functools import lru_cache
 
-from .registry import ORDER, PAGE_MARGIN, PARAGRAPHS, PROPS, REG, VALUES, _value_pattern
-from .tree import Node, ancestors
+from .registry import (
+    ORDER,
+    OTHER_SPELLING,
+    PAGE_MARGIN,
+    PARAGRAPHS,
+    PROPS,
+    REG,
+    VALUES,
+    _value_pattern,
+)
+from .tree import Node, ancestors, holds_blocks
 
 
 def carrier_of(node: Node | None) -> str:
@@ -262,6 +271,11 @@ class Styles:
     def named(self, kind: str) -> dict[str, Rule]:
         return self._named.get(kind, {})
 
+    def target_carrier(self, target: str) -> str | None:
+        if target == "@page" or target.startswith("@page "):
+            return "page" if target[5:].strip() in self.named("page") else None
+        return self.sort_of(target) if target in self.with_selector else None
+
     def sort_of(self, selector: str) -> str:
         """p, pstyle, tstyle or look."""
         if not selector.startswith("."):
@@ -372,6 +386,8 @@ def parse_style(text: str, carrier: str) -> dict[str, str]:
     for name, value in split_declarations(text):
         if not name or value == "\0" or name in seen:
             raise StyleError("V006", name)
+        if name in OTHER_SPELLING and name not in PROPS:
+            raise StyleError("V026", f"{name}: use {OTHER_SPELLING[name]}")
         if name not in PROPS:
             raise StyleError("V007", name)
         if carrier not in PROPS[name]["on"]:
@@ -419,8 +435,9 @@ def computed_style(styles: Styles, node: Node) -> dict[str, str]:
     for element in [*reversed(list(ancestors(node))), node]:
         own = {key: rule["initial"] for key, rule in PROPS.items()}
         own.update({key: value for key, value in out.items() if PROPS[key].get("inherits")})
-        if element.tag in (*PARAGRAPHS, "td", "aside"):
+        if element.tag == "p" or element.tag in ("td", "aside") and not holds_blocks(element):
             _layer(own, styles.of("p"), styles)
+        if element.tag in (*PARAGRAPHS, "td", "aside"):
             for part in _cell_layers(styles, element):
                 _layer(own, part, styles)
         if element.tag in PARAGRAPHS and element.tag != "p":
@@ -489,8 +506,8 @@ def _cell_layers(styles: Styles, element: Node) -> Iterator[dict[str, str]]:
 MARK_STYLE = {
     "b": {"font-weight": "bold"},
     "i": {"font-style": "italic"},
-    "u": {"text-decoration": "underline"},
-    "s": {"text-decoration": "line-through"},
+    "u": {"--underline": "single"},
+    "s": {"--strike": "single"},
     "sup": {"vertical-align": "super"},
     "sub": {"vertical-align": "sub"},
 }
@@ -501,8 +518,13 @@ SIGNED_LENGTH = _value_pattern("<signed>")
 
 def css_text(value: str) -> str:
     """The text that a string in CSS stands for."""
-    return re.sub(
-        r"\\(?:([0-9a-f]{1,6}) |(.))",
-        lambda m: chr(int(m[1], 16)) if m[1] else m[2],
-        value[1:-1],
-    )
+
+    def decode(match: re.Match[str]) -> str:
+        if not match[1]:
+            return match[2]
+        point = int(match[1], 16)
+        if point == 0 or 0xD800 <= point <= 0xDFFF or point > 0x10FFFF:
+            raise StyleError("X006", f"invalid CSS escape {match[0]}")
+        return chr(point)
+
+    return re.sub(r"\\(?:([0-9a-f]{1,6}) |(.))", decode, value[1:-1])

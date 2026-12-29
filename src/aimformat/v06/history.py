@@ -10,9 +10,11 @@ import json
 import os
 import re
 import zipfile
+from collections.abc import Callable
 from typing import Any, TypedDict
 
 from .content import text_of, wrap
+from .decision import expected_state, verify_decision
 from .registry import FITS, MOST, PARAGRAPHS, PICTURE, REG
 from .tree import (
     Broken,
@@ -63,7 +65,7 @@ def projection(units: list[tuple[str, str, str]], pictures: dict[str, str]) -> s
                 out.append(PART_TAGS.get(part, f"<{part}>"))
             open_part = part
         if target == "aim:styles":
-            lines = f'<style id="styles">\n{lines}\n</style>'
+            lines = "\n".join(['<style id="styles">', *([lines] if lines else []), "</style>"])
         (source if target == "aim:source" else out).append(lines)
     if open_part and open_part != "datalist":
         out.append("</section>" if open_part == "page-parts" else f"</{open_part}>")
@@ -88,7 +90,11 @@ def doc_hash_of(text: str) -> str:
 PARTS = ["main", "page-parts", "aim-comments", "aim-ranges", "datalist"]
 
 
-def replay(doc: Document, log: list[dict]) -> list[tuple[str, str, str]]:
+def replay(
+    doc: Document,
+    log: list[dict],
+    check_content: Callable[[dict, list[tuple[str, str, str]]], None] | None = None,
+) -> list[tuple[str, str, str]]:
     """Undo the events one by one from the document; ValueError when an event
     does not fit what is there. Returns the first version."""
     state = doc.units()
@@ -120,9 +126,14 @@ def replay(doc: Document, log: list[dict]) -> list[tuple[str, str, str]]:
 
     lane, first = Lane(doc), {}
     batches: dict[str, set[str]] = {}
+    effects: dict[tuple[str, str], list[dict]] = {}
+    after: dict[tuple[str, str], list[tuple[str, str, str]]] = {}
+    reopenings = reopened_decisions(log)
     for event in log:
         if event["kind"] == "resolution":
             batches.setdefault(event["batch"], set()).add(event["change"])
+            if "action" in event:
+                effects.setdefault((event["change"], event["batch"]), []).append(event)
             if "proposed" in event:
                 first[event["change"], event["batch"]] = event["proposed"]
     for event in reversed(log):
@@ -131,12 +142,15 @@ def replay(doc: Document, log: list[dict]) -> list[tuple[str, str, str]]:
             if event["kind"] != "baseline":
                 raise ValueError(where + "the document had another hash")
         action, target = event.get("action"), event.get("target", "")
+        key = (event.get("change", ""), event.get("batch", ""))
+        if event["kind"] == "resolution" and action and key not in after:
+            after[key] = state.copy()
         try:
             if event["kind"] == "resolution" and action:
                 change = read_change(first[event["change"], event["batch"]])
                 if wrong := misled(change, event, "proposed" in event):
                     raise ValueError(f"{event['change']}: {wrong}")
-        except ValueError as e:
+        except (ValueError, LookupError) as e:
             raise ValueError(where + str(e)) from e
         if action == "modify":
             i = index(target)
@@ -164,8 +178,14 @@ def replay(doc: Document, log: list[dict]) -> list[tuple[str, str, str]]:
         elif action == "move":
             insert(target, take(target, event["to"]), event["from"])
         try:  # the document is now as it was when this was decided
+            if check_content is not None and ("proposed" in event or "base" in event):
+                check_content(event, state)
+            if event["seq"] in reopenings:
+                lane.reopen(reopenings[event["seq"]])
+            if event["kind"] == "resolution" and "proposed" in event and key in effects:
+                verify_decision(state, after.pop(key), read_change(event["proposed"]), effects[key])
             lane.before(event, batches.get(event.get("batch", ""), set()), state)
-        except ValueError as e:
+        except (ValueError, LookupError) as e:
             raise ValueError(where + str(e)) from e
     return state
 
@@ -231,6 +251,12 @@ def event_error(event: dict) -> str:
         return ""
     if event["decision"] not in history["decisions"]:
         return f"decision {event['decision']}"
+    if event["decision"] == "reopened":
+        if "reopens" not in event or {"action", "base", "tweaked", "proposed"} & event.keys():
+            return "a reopening names the earlier decision and has no action"
+        return ""
+    if "reopens" in event:
+        return "only a reopening names an earlier decision"
     if event["decision"] == "rejected" and {"action", "base", "tweaked"} & event.keys():
         return "a rejected change leaves the document as it is"
     base = event.get("base", {"before": "", "after": ""})
@@ -413,6 +439,55 @@ def into_the_base(change: Node, both: dict[str, Node], text: str | None, tweaked
     return ""
 
 
+def _action(event: dict) -> dict:
+    names = {"action", "target", "before", "after", "line", "anchor", "from", "to"}
+    return {k: event[k] for k in names & event.keys()}
+
+
+def _inverse(event: dict) -> dict:
+    action = event["action"]
+    swapped = {"before": "after", "after": "before", "from": "to", "to": "from"}
+    inverted = {swapped.get(k, k): value for k, value in _action(event).items()}
+    inverted["action"] = {"add": "delete", "delete": "add"}.get(action, action)
+    return inverted
+
+
+def reopened_decisions(log: list[dict]) -> dict[int, dict]:
+    """Index the retained decisions taken back, in sequence order."""
+    active: dict[str, dict] = {}
+    result: dict[int, dict] = {}
+    effects: dict[tuple[str, str], list[dict]] = {}
+    reversals: dict[str, list[dict]] = {}
+    for event in log:
+        if event["kind"] == "resolution" and "action" in event:
+            effects.setdefault((event["batch"], event["change"]), []).append(event)
+        if event["kind"] == "direct_edit" and event.get("origin") == "undo":
+            reversals.setdefault(event["batch"], []).append(_action(event))
+    for event in log:
+        if event["kind"] != "resolution":
+            continue
+        name = event["change"]
+        if event["decision"] == "reopened":
+            earlier = active.get(name)
+            if earlier is None or earlier["seq"] != event.get("reopens"):
+                raise ValueError(f"event {event['seq']}: no active decision of {name} to reopen")
+            reopened_at = datetime.datetime.fromisoformat(event["t"][:-1])
+            decided_at = datetime.datetime.fromisoformat(earlier["t"][:-1])
+            if reopened_at < decided_at:
+                raise ValueError(f"event {event['seq']}: reopening predates its decision")
+            changes = effects.get((earlier["batch"], name), [])
+            undo = reversals.get(event["batch"], [])
+            # Other decisions in the same undo batch have their own inverses.
+            if changes and not all(_inverse(e) in undo for e in changes):
+                raise ValueError(f"event {event['seq']}: reopening lacks the inverse edits")
+            result[event["seq"]] = active.pop(name)
+        elif "proposed" in event:
+            if name in active:
+                raise ValueError(f"{name} was already settled without reopening")
+            active[name] = event
+    return result
+
+
 class Lane:
     """The pending changes, followed backwards through the history."""
 
@@ -420,7 +495,6 @@ class Lane:
         entries = [n for n in doc.entries("aim-changes") if n.tag == "aim-change"]
         self.now = {n.get("id"): n for n in entries}
         self.moved: set[str] = set()  # those whose place may have followed the text
-        self.undone: set[str] = set()  # targets that a later event has put back
 
     def same(self, a: Node, b: Node) -> bool:
         exact = a.get("id") not in self.moved
@@ -428,12 +502,24 @@ class Lane:
 
     def before(self, event: dict, batch: set[str], state: list[tuple[str, str, str]]) -> None:
         """Take one event back; ValueError when it does not fit."""
-        if event.get("origin") == "undo":
-            self.undone.add(event["target"])
         if "action" in event:
             self.moved |= self.now.keys()
         if event["kind"] == "resolution" and "proposed" in event:
             self.settle(event, batch, state)
+
+    def reopen(self, earlier: dict) -> None:
+        name = earlier["change"]
+        restored = read_change(earlier["proposed"])
+        pending = self.now.pop(name, None)
+        if pending is None or not self.same(pending, restored):
+            raise ValueError(f"{name} was not restored by reopening")
+        if "base" in earlier:
+            before = read_change(earlier["base"]["before"])
+            after = read_change(earlier["base"]["after"])
+            base = before.get("id")
+            if base not in self.now or not self.same(self.now[base], before):
+                raise ValueError(f"reopening did not restore {base}")
+            self.now[base] = after
 
     def settle(self, event: dict, batch: set[str], state: list[tuple[str, str, str]]) -> None:
         change, name = read_change(event["proposed"]), event["change"]
@@ -454,8 +540,8 @@ class Lane:
         base, again = change.get("base"), self.now.get(name)
         if again is not None and not self.same(again, change):
             raise ValueError(f"{name} is another one later")
-        if again is not None and "action" in event and event["target"] not in self.undone:
-            raise ValueError(f"{name} is accepted and still pending")
+        if again is not None:
+            raise ValueError(f"{name} is settled and still pending without reopening")
         if "action" in event and base:
             raise ValueError(f"{name} went into the document before its base {base}")
         if "base" in event:
@@ -463,6 +549,11 @@ class Lane:
             text = shown(holds[2]) if holds else None
             if wrong := into_the_base(change, both, text, "tweaked" in event):
                 raise ValueError(wrong)
+            if not event.get("tweaked"):
+                original = expected_state(state, both["before"])
+                claimed = expected_state(state, both["after"])
+                if expected_state(original, change) != claimed:
+                    raise ValueError("the accepted change does not give the retained base")
             later = self.now.get(base)
             if later is None:
                 raise ValueError(f"{base} is neither pending nor settled later")

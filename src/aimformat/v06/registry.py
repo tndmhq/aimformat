@@ -46,6 +46,7 @@ FITS = {
 
 
 OTHER_SPELLING = {
+    "text-decoration": "--underline and --strike",
     "line-height": "--line", "font": "font-family, font-size", "background-color": "background",
     "list-style": "--list", "list-style-type": "--list", "float": "--wrap", "position": "--at",
     "page-break-before": "break-before", "page-break-after": "break-after",
@@ -59,8 +60,8 @@ OTHER_SPELLING = {
 AS_MARK = {
     ("font-weight", "bold"): "b",
     ("font-style", "italic"): "i",
-    ("text-decoration", "underline"): "u",
-    ("text-decoration", "line-through"): "s",
+    ("--underline", "single"): "u",
+    ("--strike", "single"): "s",
     ("vertical-align", "super"): "sup",
     ("vertical-align", "sub"): "sub",
 }

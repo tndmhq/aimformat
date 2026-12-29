@@ -188,7 +188,7 @@ one only when something points at it.
 
 | Id of | Form | Example |
 |---|---|---|
-| a block, or words that something points at | a lower-case letter, then 3 to 63 lower-case letters or digits; tools draw four characters at random | `k2ma` |
+| a block, or words that something points at | a lower-case letter, then 3 to 63 lower-case letters or digits | `k2ma` |
 | a person | a letter and one or two letters or digits | `mk` |
 | a header or footer | `hd` or `ft` and a number | `hd1` |
 | a change, a comment, a range | `c-`, `m-`, `r-` and a number | `c-12` |
@@ -200,6 +200,18 @@ Numbers in ids have at most nine digits and no zero in front (`P002`, `S015`).
 An id names one thing in the whole file (`S018`). An edit keeps it. A new
 block gets a new one. An id that was deleted is never given again (`S048`),
 except when an undo brings its block back.
+
+Tools draw four characters at random. An importer makes them from the file,
+so that one file gives one document. For the nth id it needs, it takes the
+SHA-256 of the text made of the file's SHA-256 in lower-case hexadecimal, a
+space and n in decimal, starting at 1. The first byte modulo 26 gives a letter
+from `a` to `z`. Each of the next three bytes modulo 36 gives one character
+from `a` to `z`, then `0` to `9`. Skip an id already taken and try the next n.
+Give ids in the order in which the finished document names them. An id
+identifies a block only within one document and its history. Compare two
+documents by id only when both begin with the same baseline. Otherwise compare
+by content. A tool that joins documents resolves equal ids and updates every
+reference.
 
 **Addresses.** What has no id is named from the nearest thing above it that
 has one:
@@ -270,6 +282,10 @@ box to a hundredth. Colours are `#` and six lower-case digits. A text in
 double quotes writes `"` as `\"`, `\` as `\\` and `<` as `\3c ` with its
 space, so that no text can close the style element **[designed here]**.
 
+A rule with no declarations defines a style, as in `.clause{}`. A class
+or a name in `--based-on`, `--next` or `--link` without a rule is `V005`.
+A style named by another style counts as used.
+
 ### 4.2 Kinds of rules
 
 | Rule | What it is | In Word |
@@ -321,8 +337,10 @@ heading. An outline level given to one paragraph alone stays a one-off:
 
 What a style says about other styles:
 
-- `--based-on` names the parent. Left out, the parent is `p`, or `h1` to `h6`
-  for a style on one of those. `--based-on:none` means that there is none.
+- `--based-on` names the parent. Left out, the parent is the default style of
+  its kind in Word: `p` or the heading's own element for a paragraph style,
+  Default Paragraph Font for a character style, and Normal Table for a table
+  style. `--based-on:none` means there is no parent.
 - `--next` names the style of the paragraph typed after it. Left out, that is
   `p` for the headings and the style itself for all others **[designed here]**.
 - `--link`, on a character style, names the paragraph style it is linked to.
@@ -337,7 +355,7 @@ In a table style, `--name` and `--based-on` stand in the part `all`.
 From weak to strong:
 
 1. the initial values of [A.6](#a6-properties);
-2. the rule `p`;
+2. the rule `p` for paragraphs that are not headings;
 3. the parts of the table style, in the order of [A.8](#a8-parts-of-a-table-style);
 4. the rules `h1` to `h6`, and the paragraph style;
 5. the character style;
@@ -351,7 +369,8 @@ parts of table styles in this order are **[designed here]**.
 
 **A rule states everything in which the style differs from the rule of its
 element.** A style on `p` states what differs from `p`, one on `h1` what
-differs from `h1`, and `p` what differs from the initial values. `--based-on`
+differs from `h1`. The rules `p` and `h1` to `h6` each state what differs
+from the initial values. The rule `p` does not reach headings. `--based-on`
 never changes a look: it tells an editor what to change along with the
 parent. So one line is enough to know a style, for a person and an agent.
 Values are absolute. Word's switches that turn a style's bold off again
@@ -365,6 +384,15 @@ stronger rule. In one rule, a side stands after the shorthand and wins.
 > importer therefore leaves out of a table style what Normal states itself,
 > and an exporter writes a document that was born in `.aim` with the values of
 > `p` as document defaults.
+
+Underline and strike are independent inherited properties, each initially
+`none`. `--underline` takes `none` or a kind such as `single`, optionally
+followed by a colour. It uses the text colour when none is given. `--strike`
+takes `none`, `single` or `double`. A declaration changes only its own
+property. The generated browser rules use `text-decoration` and emit the
+combined decoration where rules meet on an element. In authored styles
+`text-decoration` is refused with `V026` and a hint to use `--underline` and
+`--strike`.
 
 ### 4.5 Paragraphs
 
@@ -390,6 +418,9 @@ stronger rule. In one rule, a side stands after the shorthand and wins.
   its mark, so an empty paragraph has a height.
 
 ### 4.6 Lists
+
+A table style and its parts carry no list settings (`V023`). An importer
+puts those settings on the paragraphs.
 
 A list is up to nine levels. Each has the text of its number, the kind, the
 start, the look of the number, and the indent of its paragraphs:
@@ -466,7 +497,7 @@ h3{font-size:12pt;font-weight:bold;color:#1f3864;margin:12pt 0 4pt;break-after:a
 .header{color:#595959;margin:0;--tabs:225.65pt center, 451.3pt right}
 .footer{color:#595959;margin:0;--tabs:225.65pt center, 451.3pt right}
 .footnote-text{font-size:9pt;--line:1;margin:0}
-.hyperlink{--on:text;text-decoration:underline;color:#0563c1}
+.hyperlink{--on:text;--underline:single;color:#0563c1}
 @table table-grid{
 all{--line:1;margin:0;border:.5pt solid;padding:0 5.4pt}
 first-row{font-weight:bold}
@@ -616,6 +647,9 @@ Marks around nothing are left out **[designed here]**.
 <i>all <b>forty-two</b> windows</i>
 ```
 
+The mark `u` sets `--underline:single` and the mark `s` sets
+`--strike:single`. Each leaves the other property alone.
+
 ### 6.2 Breaks and special characters
 
 | Written | Meaning |
@@ -754,6 +788,14 @@ a later step.
   `--align:center` or `right`, `dir="rtl"` for columns from right to left,
   `aria-label` for its alternative text, and `--at` with `--wrap` when text
   runs around it ([8.3](#83-floating-things)).
+
+Word ends every cell with a paragraph. An importer leaves out the paragraph
+after a final table if it is empty, has no style, look or formatting of its
+own mark, no bookmark, comment, range or reference has a place in it, and no
+pending change adds, deletes or moves a block after that table. An exporter
+adds a paragraph when the cell would otherwise end in a table. It adds only
+one. A layout and the browser rules give the cell the height of that line.
+Writing out the empty paragraph also conforms and means the same thing.
 
 ### 7.2 What a cell says
 
@@ -1170,9 +1212,19 @@ table. Without `before` it inserts lines, without `after` it removes them
 `aim-change` as `proposed`, so that nothing is lost when it leaves the lane; the
 later ones of the same change and `batch` leave it out (`H003`). `tweaked` is
 there when what went in is not what was proposed, and only then. A rejected
-change has no action, no `base` and no `tweaked`. When a decision is undone, the
-change stands in `aim-changes` again as `proposed` has it, and a base that it
-went into reads as in `before` **[designed here]**. An author who puts a better
+change has no action, no `base` and no `tweaked`.
+
+A person takes back an acceptance or rejection by adding a `resolution`
+with `decision:"reopened"` and `reopens` naming the sequence number of the
+first event of that decision. The event records who reopened it, when and
+which change it reopens. The earlier event stays. The decision must belong
+to the same change, precede the reopening in sequence and time, and still
+stand. The reopening carries no action, proposal, base or tweak. The change
+stands in `aim-changes` again as `proposed` has it, and a base that it went into
+reads as in `before`. Any edits that reverse the previous acceptance have
+their own events in the reopening batch **[designed here]**.
+
+An author who puts a better
 suggestion in the place of an earlier one rejects that one, and says so in
 `why`. A pending change is not in the history until it is settled. Comments that
 move because of an edit are events with `"origin":"follow"` in its batch.
@@ -1217,15 +1269,16 @@ have that hash (`H011`).
 
 - `proposed` is the change that `change` names, and what it is about was there
   at that time.
-- An accepted change can have led to its event: the kind fits the action, the
-  target is its place, the words, the look or the new blocks are the proposed
-  ones unless `tweaked` says otherwise, and new or moved blocks stand behind
-  `after`.
+- All events of an accepted decision together give exactly the proposed
+  structure, words and formatting. New and moved blocks stand behind
+  `after`. A tweak can change the proposed words or look in their place.
+  It does not allow another target or unrelated edits. Retained proposals and
+  snapshots of a base follow the same closed content lists as pending changes.
 - `base.after` is how the base reads later, in `aim-changes` or in its own
   decision. `base.before` with the accepted change makes `base.after`, and is how
   the base reads before.
 - A base was pending, or settled in the same batch. An accepted change is not
-  pending any more unless a later event undid it.
+  pending any more unless a later `reopened` event takes back the decision.
 
 Places follow the text ([10.1](#101-places)). So when the document changed
 between two states of a change, its author, time, reason, kind and new words are
@@ -1512,6 +1565,18 @@ and model: `{"block":"k2ma","model":"…","text_hash":"sha256:…","vec":[…]}`
 and the document, and leave out the engine, the pictures, the history, the
 embeddings and the kept parts. These stand last, so an agent that opens the raw
 file can stop after the comments.
+
+### 18.1 Text stories
+
+A text reader returns the body as one story, then the notes, headers, footers,
+text boxes and comments in document order. Each story has `kind`, `text`,
+`markup` and `mark`. Use LF between blocks and tab between table cells.
+`text` is the view after rejecting every pending change. `markup` includes
+both deleted and inserted words, and uses the list numbering of the body
+before the decisions. A note or text box that only a pending change brings has
+empty `text`. A note's `mark` is its sign, and other stories have an empty
+`mark`. Include computed numbers and field results. Fields needing pages, a
+clock or a file name use the stored result.
 
 ## 19. Files, slides, conformance
 
@@ -1849,7 +1914,7 @@ The order of this table is the order of declarations. **CSS** says how a browser
 | `--name` | string | exact name of the style, when the class does not give it | no |  |  | part `all` of `@table`, paragraph style, character style |
 | `--on` | `text` | this is a character style | no |  |  | character style |
 | `--look` | `1` | no style: direct formatting used in several places | no |  |  | look |
-| `--based-on` | style, `none` | parent style. Left out: `p`, or `h1` to `h6` for a style on those | no |  |  | part `all` of `@table`, paragraph style, character style |
+| `--based-on` | style, `none` | parent style; never changes a look. Left out: p or the heading element, Default Paragraph Font, or Normal Table, according to kind; none means no parent | no |  |  | part `all` of `@table`, paragraph style, character style |
 | `--link` | style | the paragraph style this character style is linked to | no |  |  | character style |
 | `--next` | style | style of the paragraph typed after this one. Left out: `p` for `h1` to `h6`, else the same style | no |  |  | paragraph style |
 
@@ -1896,9 +1961,8 @@ The order of this table is the order of declarations. **CSS** says how a browser
 | `font-size` | size in half points | font size | same | yes | 10pt | **text** |
 | `font-weight` | `bold`, `normal` | bold | same | yes | normal | **text** |
 | `font-style` | `italic`, `normal` | italic | same | yes | normal | **text** |
-| `text-decoration` | `none`, `underline`, `line-through`, both | one underline, one strike | same | yes | none | **text** |
-| `--underline` | `single` with a colour, or one of the other 16 kinds with or without one; `none` | the underlines that `text-decoration` lacks | engine | yes |  | **text** |
-| `--strike` | `double`, `none` | struck through twice | engine | yes |  | **text** |
+| `--underline` | `none`, or an underline kind, with an optional colour | underline; without a colour it uses the text colour | engine | yes | none | **text** |
+| `--strike` | `none`, `single`, `double` | strike-through | engine | yes | none | **text** |
 | `color` | colour, `canvastext` | font colour; `canvastext` is Word's automatic colour | same | yes | canvastext | **text** |
 | `background` | colour, `none` | shading of words, paragraphs, cells, tables, boxes | same |  | none | **paragraphs**, part `all` of `@table`, character style, `span`, `a`, `td`, `figure` |
 | `--highlight` | one of the 16 names of A.10, `none` | Word's highlight, over the shading | engine |  |  | character style, look, `span`, `a` |
@@ -1945,7 +2009,7 @@ The order of this table is the order of declarations. **CSS** says how a browser
 | `break-inside` | `avoid`, `auto` | keep lines together; the row may not break | same |  | auto | **paragraphs**, `tr` |
 | `--widow-control` | `off`, `on` | no single lines at a page break | engine |  | on | **paragraphs** |
 | `--outline` | `1` to `9`, `none` | outline level | no |  | `none`; `h1` to `h6`: 1 to 6 | **paragraphs** |
-| `--list` | list, level; list`/`instance, level; `none` | numbering: definition, instance, level | engine |  | none | **paragraphs** |
+| `--list` | list, level; list`/`instance, level; `none` | numbering: definition, instance, level | engine |  | none | rules `p`, `h1` to `h6`, paragraph style, look, `p`, `h1` to `h6` in the document |
 | `--tabs` | place, alignment, leader; or `clear` place; with commas | tab stops, added to those of weaker rules | no |  |  | **paragraphs**, level of `@list` |
 | `hyphens` | `auto`, `manual` | `main`: automatic hyphenation. Paragraph: `manual` switches it off | same | yes | manual | **paragraphs**, rule `main` |
 | `--line-number` | `off`, `on` | the lines are not counted | no |  | on | **paragraphs** |
@@ -2034,9 +2098,8 @@ font-family: <family>
 font-size: <half>
 font-weight: bold|normal
 font-style: italic|normal
-text-decoration: none|underline|line-through|underline line-through
---underline: none|single <colour>|(?:words|double|thick|dotted|thick-dotted|dashed|thick-dashed|long-dashed|thick-long-dashed|dot-dash|thick-dot-dash|dot-dot-dash|thick-dot-dot-dash|wave|thick-wave|double-wave)(?: <colour>)?
---strike: double|none
+--underline: none|(?:single|words|double|thick|dotted|thick-dotted|dashed|thick-dashed|long-dashed|thick-long-dashed|dot-dash|thick-dot-dash|dot-dot-dash|thick-dot-dot-dash|wave|thick-wave|double-wave)(?: <colour>)?
+--strike: none|single|double
 color: <colour>|canvastext
 background: <colour>|none
 --highlight: none|black|blue|cyan|green|magenta|red|yellow|white|dark-blue|dark-cyan|dark-green|dark-magenta|dark-red|dark-yellow|dark-gray|light-gray
@@ -2127,7 +2190,7 @@ margin in @page: <length>(?: <length>){0,3}
 | --- | --- |
 | the cell | `width`, `padding`, `padding-top`, `padding-right`, `padding-bottom`, `padding-left`, `border`, `border-top`, `border-right`, `border-bottom`, `border-left`, `--border-kind`, `background`, `vertical-align`, `writing-mode` |
 | its one paragraph | `text-align`, `--align`, `--line` |
-| the text of that paragraph | `font-family`, `--font-high`, `--font-east`, `--complex`, `font-size`, `font-weight`, `font-style`, `text-decoration`, `--underline`, `--strike`, `color`, `text-transform`, `font-variant`, `letter-spacing`, `--scale`, `--kern` |
+| the text of that paragraph | `font-family`, `--font-high`, `--font-east`, `--complex`, `font-size`, `font-weight`, `font-style`, `--underline`, `--strike`, `color`, `text-transform`, `font-variant`, `letter-spacing`, `--scale`, `--kern` |
 
 ### A.8 Parts of a table style
 
@@ -2305,7 +2368,7 @@ Every `aim-comment` has `id`, `by`, `at`, every `aim-range` `id`, `kind` and wha
 | `kind` | Fields | May have | Changes the document |
 | --- | --- | --- | --- |
 | `direct_edit` | `seq`, `kind`, `t`, `by`, `batch`, `action`, `target` | `before`, `after`, `line`, `anchor`, `from`, `to`, `origin`, `why`, `source` | yes |
-| `resolution` | `seq`, `kind`, `t`, `by`, `batch`, `change`, `decision` | `proposed`, `tweaked`, `action`, `target`, `before`, `after`, `line`, `anchor`, `from`, `to`, `base`, `why`, `source` | when accepted |
+| `resolution` | `seq`, `kind`, `t`, `by`, `batch`, `change`, `decision` | `proposed`, `tweaked`, `action`, `target`, `before`, `after`, `line`, `anchor`, `from`, `to`, `base`, `why`, `source`, `reopens` | when accepted or reopened |
 | `checkpoint` | `seq`, `kind`, `t`, `label`, `doc_hash` | `changes_hash` | no |
 | `baseline` | `seq`, `kind`, `t`, `label`, `doc_hash` | `changes_hash`, `by`, `why`, `snapshot`, `source`, `converter`, `units` | no, it is the origin |
 | `upgrade` | `seq`, `kind`, `t`, `from`, `doc_hash`, `file_hash` | `ids`, `by` | no |
@@ -2341,6 +2404,7 @@ Every `aim-comment` has `id`, `by`, `at`, every `aim-range` `id`, `kind` and wha
 | `units` | list | pairs of target and the first 16 digits of the hash of its lines |
 | `file_hash` | hash | hash of the file before the upgrade |
 | `ids` | object | old ids and their new ones |
+| `reopens` | number | sequence of the first event of the decision taken back |
 
 | `action` | Holds | Undone by |
 | --- | --- | --- |
@@ -2359,7 +2423,7 @@ Every `aim-comment` has `id`, `by`, `at`, every `aim-range` `id`, `kind` and wha
 | aim:html | the open tag of `html` |
 | aim:source | the hash of the kept parts |
 
-`decision` is `accepted`, `rejected`. `origin` is `user`, `undo`, `redo`, `reconcile`, `follow`; left out, it is `user`.
+`decision` is `accepted`, `rejected`, `reopened`. `origin` is `user`, `undo`, `redo`, `reconcile`, `follow`; left out, it is `user`. A `reopened` decision requires `reopens` and has no action.
 
 ### A.15 Security lists
 
@@ -2498,10 +2562,10 @@ Codes marked `new` came with 0.6; `changed` ones mean something else than in 0.5
 | S047 | error | the cells of a row do not fill the grid of the table, or reach out of its rows | new |
 | S048 | error | id that the history has retired is used again | new |
 | S049 | error | section break that names no page setup | new |
-| S050 | error | character that the format does not allow: below U+0020 other than tab and line feed, or U+007F to U+009F | new |
+| S050 | error | malformed UTF-8, a byte order mark, or a character that the format does not allow: below U+0020 other than tab and line feed, or U+007F to U+009F | new |
 | V002 | error | unknown element |  |
 | V003 | error | attribute not allowed on this element, or a value it cannot have |  |
-| V005 | error | class without a rule |  |
+| V005 | error | a class or style name has no rule | new |
 | V006 | error | malformed declaration |  |
 | V007 | error | unknown property |  |
 | V008 | error | value that does not fit the property |  |
@@ -2654,12 +2718,19 @@ an empty paragraph keeps its height
 breaks
   hr|p:has\(>br\.page\)|#<id>~\*
   sets: border border-top break-after break-before margin page
+combined decorations
+  <paint>(?:><paint>){0,128}
+  sets: text-decoration
+the line after a final nested table
+  (?:<paint>>)*<paint>:has\(>table:last-child\)::after
+  sets: content display font-size min-height
 
 <p>: (?:p|h[1-6])
 <id>: [a-z][a-z0-9]{3,63}
 <name>: [^\W\d_A-Z][^\W_A-Z]*(?:-[^\W_A-Z]+)*
 <string>: "(?:[^"\\\n]|\\(?:["\\]|[0-9a-f]{1,6} ))*"
 <element>: (?:p|h[1-6]|table|tr|td|figure|nav|aim-html|aim-keep|span|a|svg|math|hr)
+<paint>: (?:main|section|header|footer|figure|aside|nav|table|thead|tbody|tr|td|p|h[1-6]|span|a|b|i|u|s|sup|sub|aim-keep|aim-change|aim-comment|aim-changes|aim-comments)(?:\[class=<string>\])?(?:\[style=<string>\])?(?::nth-child\([1-9]\d*\))?
 ```
 
 Around the rules stand at most `@media screen` and `@media print`, and `@counter-style aim-a` and `aim-A` with the 26 letters. Functions are `attr`, `calc`, `counter`, `max`, `var`. Strings stand in `content`, `font`, `font-family` and `--who` only; those of `content` are texts of the lists of this document or one of these: `"Header "`, `"Footer "`, `"Suggested changes"`, `"Comments"`, `" "`, `", "`, `" \u2013  "`, `" \u201c"`, `"\u201d"`, `"\t"`, `"\u00a0"`, `"\u200b"`; those of `--who` are names from `aim-people`. `display:none` is for the parts that are not seen, in print for what stands beside the text, and where a style of the document says it.
@@ -2716,7 +2787,7 @@ it. An example that is one block leaves its id out.
 
 | No. | In Word | In `.aim` | Example |
 |---|---|---|---|
-| C1 | paragraph styles, `w:basedOn`, `w:next` | `.name{…}` with the values that differ from the element; `--based-on`, `--next` | `.clause{--based-on:body-text;--next:p;text-align:justify}` |
+| C1 | paragraph styles, `w:basedOn`, `w:next` | `.name{…}` holding the differences from its element, or an empty declaration block | `.clause{}` |
 | C2 | character styles, `w:link` | `--on:text`; `--link` | `.quote-text{--on:text;--link:quote;font-style:italic}` |
 | C3 | `w:tblStylePr`, `w:tblLook` | parts of `@table`, `data-look`. `w:cnfStyle` is made again | `@table rates{ all{padding:0 5.4pt} first-row{font-weight:bold} }` |
 | C5 | `w:customStyle` | the class, and `--name` when the class does not give the name back | `.agb-text{--name:"AGB-Text";font-size:9pt}` |
