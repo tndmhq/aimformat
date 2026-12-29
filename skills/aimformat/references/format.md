@@ -1,7 +1,9 @@
 # .aim format reference (condensed)
 
-Normative source: [spec.md](https://github.com/tndmhq/aimformat/blob/main/spec.md)
-(v0.6). This is the working subset an agent needs while editing.
+Normative source: [docs/spec-0.5.md](https://github.com/tndmhq/aimformat/blob/main/docs/spec-0.5.md),
+version 0.5 with the first draft of 0.6. That is what the toolkit reads and
+writes; it does not read the rewritten `spec.md` yet. This is the working subset
+an agent needs while editing.
 
 ## Anatomy
 

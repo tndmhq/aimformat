@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en-GB" data-aim="0.6">
+<head>
+<meta charset="utf-8">
+<title>Letter to Brunner Holzbau</title>
+<meta name="aim-note" content="AIM document 0.6, aimformat.com. The text is in main, one block per line; its looks are the styles above. Keep ids; give new blocks one. Never type list or note numbers. Suggest changes in aim-changes. Leave aim-engine and scripts alone.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<style id="styles">
+main{--layout:15}
+@page{size:A4;margin:72pt 72pt 72pt 90pt}
+p{font-family:Calibri;font-size:11pt;--line:1.1;margin:0 0 8pt}
+</style>
+</head>
+<body>
+<main>
+<p id="a7sd">Alpina Fenster AG<br>Seestrasse 14<br>8002&nbsp;Zürich</p>
+<p id="k3pw" style="margin:24pt 0">Brunner Holzbau GmbH<br>Industrieweg 3<br>6300&nbsp;Zug</p>
+<p id="d8qz">Zürich, 4&nbsp;March&nbsp;2026</p>
+<p id="s2vh"><b>Delivery of the windows for Haus Lindenhof</b></p>
+<p id="m4rt">Dear Ms Brunner</p>
+<p id="w6hx">Thank you for your letter of 26&nbsp;February. We can deliver <i>all <b>forty-two</b> windows</i> in the week of 13&nbsp;April, two weeks earlier than agreed.  The frames are ready; the glass arrives on 31&nbsp;March.</p>
+<p id="c5nj" style="margin:0;--tabs:144pt left, 396pt right dot">Frames, larch	42 pieces	CHF 31,500.00</p>
+<p id="z9ek" style="margin:0 0 8pt;--tabs:144pt left, 396pt right dot">Triple glazing	84 m<sup>2</sup>	CHF 18,480.00</p>
+<p id="q4ub">Please confirm the date by 20&nbsp;March, by post or to <a href="mailto:orders@alpina-fenster.example">orders@alpina-fenster.example</a>. Our terms are at <a href="https://alpina-fenster.example/terms">alpina-fenster.example/terms</a>.</p>
+<p id="t7gm" lang="de-CH">Mit freundlichen Grüssen</p>
+<p id="y3fa" style="margin:36pt 0 0">Luisa Meier<br><span style="color:#595959">Order processing</span></p>
+</main>
+<style id="aim-engine" data-of="0.6">:root{color-scheme:light}body{margin:0;background:#fff}main{display:block;box-sizing:border-box;margin:0 auto}:where(p){margin:0;font:normal 10pt/1.15 "Times New Roman",serif;color:canvastext;white-space:pre-wrap;overflow-wrap:break-word;tab-size:36pt;font-kerning:none}b{font-weight:bold}sup,sub{font-size:65%;line-height:0}@media print{main{padding:0;max-width:none}}@media screen{main{max-width:595.3pt;padding:72pt 72pt 72pt 90pt}}p{font-family:Calibri,Carlito,Arial,sans-serif}:where(p){line-height:1.342}p[style="margin:0;--tabs:144pt left, 396pt right dot"],p[style="margin:0 0 8pt;--tabs:144pt left, 396pt right dot"]{tab-size:144pt}</style>
+</body>
+</html>

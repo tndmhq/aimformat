@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en-GB" data-aim="0.6">
+<head>
+<meta charset="utf-8">
+<title>Rates and capacity 2027</title>
+<meta name="aim-note" content="AIM document 0.6, aimformat.com. The text is in main, one block per line; its looks are the styles above. Keep ids; give new blocks one. Never type list or note numbers. Suggest changes in aim-changes. Leave aim-engine and scripts alone.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<style id="styles">
+main{--layout:15}
+@page{size:A4;margin:72pt}
+@list bullet{
+1{--text:"•";padding-left:12pt;text-indent:-12pt}
+}
+p,h1,.caption{font-family:Arial}
+p{font-size:9.5pt;--line:1.15;margin:0 0 6pt}
+h1{font-size:13pt;font-weight:bold;color:#1f3864;margin:14pt 0 4pt;break-after:avoid}
+.caption{font-size:8.5pt;font-weight:bold;color:#44546a;margin:8pt 0 4pt;break-after:avoid}
+.num{--look:1;text-align:right}
+.total{--look:1;font-weight:bold;background:#d9e2f3}
+@table rates{
+all{--line:1;margin:0;border:.5pt solid #8eaadb;padding:2pt 5.4pt}
+odd-rows{background:#f2f2f2}
+first-column{font-weight:bold}
+first-row{font-weight:bold;color:#ffffff;background:#1f3864}
+last-row{font-weight:bold;border-top:1.5pt solid #1f3864}
+}
+@table table-grid{
+all{--line:1;margin:0;border:.5pt solid #7f7f7f;padding:2pt 5.4pt}
+}
+@table lines{
+all{--line:1;margin:0;border-top:1pt solid #1f3864;border-bottom:1pt solid #1f3864;padding:2pt 5.4pt;--inside-h:.5pt solid #bfbfbf}
+first-row{font-weight:bold;border-bottom:1pt solid #1f3864}
+}
+</style>
+</head>
+<body>
+<main>
+<h1 id="r1hd">Rates</h1>
+<p id="c4p1" class="caption"><span id="c4lb">Table <span data-field="SEQ Table">1</span></span>. Day rates in CHF</p>
+<table id="t5cz" class="rates" data-look="first-row last-row banded-rows"><colgroup><col style="width:170pt"><col style="width:80pt"><col style="width:80pt"><col style="width:121.3pt"></colgroup>
+<thead><tr style="break-inside:avoid;--height:min 18pt"><td style="vertical-align:middle">Service</td><td class="num" style="vertical-align:middle">2026</td><td class="num" style="vertical-align:middle">2027</td><td style="vertical-align:middle">Unit</td></tr></thead>
+<tr><td>Implementation</td><td class="num">1,410</td><td class="num">1,450</td><td>per day</td></tr>
+<tr><td>Project management</td><td class="num">1,560</td><td class="num">1,600</td><td>per day</td></tr>
+<tr><td>Support</td><td class="num">205</td><td class="num">210</td><td>per hour</td></tr>
+<tr><td>Training</td><td class="num">1,200</td><td class="num">1,200</td><td>per day, up to twelve people</td></tr>
+<tr><td>Average increase</td><td class="num"></td><td class="num">2.1%</td><td></td></tr>
+</table>
+<p id="s1pc" style="margin:6pt 0">Rates hold until the end of the year. Travel is charged as in the second table, which runs beside this text because it is a floating table, as Word calls it, with the text on its left.</p>
+<table id="f8lt" class="lines" style="--at:column right, paragraph 0;--wrap:square 9pt" data-look="first-row"><colgroup><col style="width:90pt"><col style="width:60pt"></colgroup>
+<tr><td>Travel</td><td class="num">CHF</td></tr>
+<tr><td>Train, 2nd class</td><td class="num">at cost</td></tr>
+<tr><td>Car, per km</td><td class="num">0.70</td></tr>
+</table>
+<p id="s2pc">We book trains first. A car is used where the last train leaves before the work is done, and the driver names the reason on the expense sheet. Hotels are paid up to CHF&nbsp;180 a night, breakfast included.</p>
+<h1 id="r2hd">Capacity</h1>
+<p id="c4p2" class="caption">Table <span data-field="SEQ Table">2</span>. People by team and quarter</p>
+<table id="q2cp" class="table-grid"><colgroup><col style="width:92pt"><col style="width:72pt"><col style="width:72pt"><col style="width:72pt"><col style="width:143.3pt"></colgroup>
+<tr><td class="total" style="vertical-align:middle" rowspan="2">Team</td><td class="total" style="text-align:center" colspan="3">Quarter</td><td class="total" style="vertical-align:middle" rowspan="2">Remarks</td></tr>
+<tr><td class="num total">Q1</td><td class="num total">Q2</td><td class="num total">Q3</td></tr>
+<tr><td style="text-align:center;writing-mode:sideways-lr" rowspan="2">Zürich</td><td class="num">4</td><td class="num">5</td><td class="num">5</td><td><p>One more person from April:</p><p style="--list:bullet 1">data engineer</p></td></tr>
+<tr><td class="num">2</td><td class="num">2</td><td class="num">3</td><td><table id="n3st" style="border:.5pt dashed #7f7f7f;padding:0 3pt"><colgroup><col style="width:60pt"><col style="width:60pt"></colgroup><tr><td>Basel</td><td class="num">2</td></tr><tr><td>Bern</td><td class="num">1</td></tr></table></td></tr>
+<tr style="--before:1"><td class="num">6</td><td class="num">7</td><td class="num">8</td><td>Total</td></tr>
+</table>
+<p id="s3pc" style="margin:6pt 0 0">The rates for these people are in <a class="ref" href="#c4lb" data-show="text">Table 1</a>.</p>
+</main>
+<style id="aim-engine" data-of="0.6">:root{color-scheme:light}body{margin:0;background:#fff}main{display:block;box-sizing:border-box;margin:0 auto}:where(p,h1,td){margin:0;font:normal 10pt/1.15 "Times New Roman",serif;color:canvastext;white-space:pre-wrap;overflow-wrap:break-word;tab-size:36pt;font-kerning:none}:where(td,aside):has(>p,>h1,>h2,>h3,>table){white-space:normal}:where(p,h1,td):empty::after{content:"\200b "}:where(table){border-collapse:collapse}:where(td){vertical-align:top;padding:0 5.4pt}a.ref{color:inherit;text-decoration:none}@media print{main{padding:0;max-width:none}}@media screen{main{max-width:595.3pt;padding:72pt}}main{counter-reset:n-bullet-1 0}p{font-family:Arial,Arial,sans-serif}:where(p){line-height:1.322}:where(td){font-family:Arial,Arial,sans-serif;font-size:9.5pt;line-height:1.322}:where(table.rates>*>tr>td){line-height:1.15;padding:2pt 5.4pt;border:.5pt solid #8eaadb}:where(table.rates[data-look~=banded-rows]>tbody>tr:nth-child(2n+1):not([data-look~=last-row]>tbody>:last-child)>td){background:#f2f2f2}:where(table.rates[data-look~=first-row]>:is(thead,tbody:not(thead+*))>tr:first-child>td){background:#1f3864;font-weight:bold;color:#ffffff}:where(table.rates[data-look~=last-row]>tbody>tr:last-child>td){font-weight:bold;border-top:1.5pt solid #1f3864}:where(table.lines>*>tr>td){line-height:1.15;padding:2pt 5.4pt;border-top:.5pt solid #bfbfbf;border-bottom:.5pt solid #bfbfbf}:where(table.lines>:is(thead,tbody:not(thead+*))>tr:first-child>td){border-top:1pt solid #1f3864}:where(table.lines>tbody>tr:last-child>td){border-bottom:1pt solid #1f3864}:where(table.lines[data-look~=first-row]>:is(thead,tbody:not(thead+*))>tr:first-child>td){font-weight:bold;border-bottom:1pt solid #1f3864}:where(table.table-grid>*>tr>td){line-height:1.15;padding:2pt 5.4pt;border:.5pt solid #7f7f7f}:where(table.table-grid>*>tr>td:has(>p)){padding:2pt 5.4pt}p:where(table.table-grid>*>tr>td>*){margin:0}:where(table.table-grid>*>tr>td>p){line-height:1.15}:where(table[style="border:.5pt dashed #7f7f7f;padding:0 3pt"]>*>tr>td){padding:0 3pt calc(0pt + 6pt) 3pt;border:.5pt dashed #7f7f7f}h1{font-family:Arial,Arial,sans-serif}:where(h1){line-height:1.15}.caption{font-family:Arial,Arial,sans-serif}:where(.caption){line-height:1.322}tr[style="break-inside:avoid;--height:min 18pt"]{height:18pt}table.lines[style="--at:column right, paragraph 0;--wrap:square 9pt"]{float:right;margin-left:9pt}p[style="--list:bullet 1"]{counter-increment:n-bullet-1;padding-left:12pt;text-indent:-12pt}p[style="--list:bullet 1"]::before{content:"•";display:inline-block;text-indent:0;min-width:12pt}tr[style="--before:1"]::before{content:"";display:table-cell}</style>
+</body>
+</html>
